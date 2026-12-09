@@ -100,6 +100,40 @@ States track the state of patch in its lifecycle. States vary from project to
 project, but generally a minimum subset of "new", "rejected" and "accepted"
 will exist.
 
+.. _overview-priorities:
+
+Priorities
+~~~~~~~~~~
+
+Priorities tell maintainers which patches to look at first. A priority is a
+number with a label: the patch lists show the highest numbers first.
+Priorities are disabled by default: administrators enable them per project in
+the admin interface (*Use priorities*), then run the ``matchpriorities``
+management command to give the existing patches a priority. Projects without
+priorities work as before.
+
+The ``default_priorities`` fixture provides three priorities: "High" (30),
+"Medium" (20, the default) and "Low" (10). Administrators edit the priorities
+in the admin interface: labels, values, colors, the default priority and the
+subject regex of each priority. The priorities are shared by all projects. A
+new patch gets the highest priority whose regex matches its name, or the
+default one. Matching ignores case, and the name keeps prefixes such as
+``[v2,1/3]``.
+
+For example, in a project where version bumps look like ``package/foo: bump
+to version 1.2``, these two priorities list the security bumps first, then
+the other version bumps:
+
+Security bump (50)
+  ``^(?=.*\b(security|CVE-\d{4}-\d+)\b)(?=.*\b(bump|update|upgrade)\b)``
+
+Version bump (40)
+  ``\bbump\b|\b(update|upgrade)\b.*\bto\s+(version\s+)?v?\d``
+
+Maintainers and delegates change the priority of a patch from the patch page,
+from the patch lists for many patches at once, or with the REST API.
+Submitters cannot change the priority of their own patches.
+
 Delegates
 ~~~~~~~~~
 
