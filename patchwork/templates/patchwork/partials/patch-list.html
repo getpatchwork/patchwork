@@ -80,6 +80,25 @@
           <span title="Success / Warning / Fail">S/W/F</span>
         </th>
 
+{% if project.use_priorities %}
+        <th>
+{% if not order.editable %}
+{% if order.name == "priority" %}
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
+            <span class="glyphicon glyphicon-chevron-{{ order.updown }}"></span>
+          </a>
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
+            Priority
+          </a>
+{% else %}
+          <a class="col-inactive" href="{% listurl order="-priority" %}">Priority</a>
+{% endif %}
+{% else %}
+          <span class="col-inactive">Priority</span>
+{% endif %}
+        </th>
+{% endif %}
+
         <th>
 {% if not order.editable %}
 {% if order.name == "date" %}
@@ -182,6 +201,9 @@
         </td>
         <td id="patch-tags:{{patch.id}}" class="text-nowrap">{{ patch|patch_tags }}</td>
         <td id="patch-checks:{{patch.id}}" class="text-nowrap">{{ patch|patch_checks }}</td>
+{% if project.use_priorities %}
+        <td id="patch-priority:{{patch.id}}" class="text-nowrap">{{ patch|patch_priority }}</td>
+{% endif %}
         <td id="patch-date:{{patch.id}}" class="text-nowrap">{{ patch.date|date:"Y-m-d" }}</td>
         <td id="patch-submitter:{{patch.id}}">{{ patch.submitter|personify:project }}</td>
         <td id="patch-delegate:{{patch.id}}">{{ patch.delegate.username }}</td>
@@ -189,7 +211,7 @@
        </tr>
 {% empty %}
       <tr>
-        <td colspan="8">No patches to display</td>
+        <td colspan="{% if project.use_priorities %}9{% else %}8{% endif %}">No patches to display</td>
       </tr>
 {% endfor %}
     </tbody>
