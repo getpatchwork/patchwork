@@ -5,6 +5,12 @@
       {{ patch_form.state.errors }}
       {{ patch_form.state }}
     </div>
+{% if patch_form.priority %}
+    <div id="patch-form-priority">
+      {{ patch_form.priority.errors }}
+      {{ patch_form.priority }}
+    </div>
+{% endif %}
     <div id="patch-form-delegate">
       {{ patch_form.delegate.errors }}
       {{ patch_form.delegate }}

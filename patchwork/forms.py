@@ -12,6 +12,7 @@ from django.template.backends import django as django_template_backend
 
 from patchwork.models import Bundle
 from patchwork.models import Patch
+from patchwork.models import Priority
 from patchwork.models import State
 from patchwork.models import UserProfile
 
@@ -135,17 +136,29 @@ def _get_delegate_qs(project, instance=None):
 
 
 class PatchForm(forms.ModelForm):
-    def __init__(self, instance=None, project=None, *args, **kwargs):
+    def __init__(
+        self, instance=None, project=None, user=None, *args, **kwargs
+    ):
         super(PatchForm, self).__init__(instance=instance, *args, **kwargs)
         self.fields['delegate'] = forms.ModelChoiceField(
             queryset=_get_delegate_qs(project, instance),
             widget=forms.Select(attrs={'class': 'change-property-delegate'}),
             required=False,
         )
+        if user and instance and instance.can_set_priority(user):
+            self.fields['priority'] = forms.ModelChoiceField(
+                queryset=Priority.objects.order_by('-value'),
+                widget=forms.Select(
+                    attrs={'class': 'change-property-priority'}
+                ),
+                required=False,
+            )
+        else:
+            del self.fields['priority']
 
     class Meta:
         model = Patch
-        fields = ['state', 'archived', 'delegate']
+        fields = ['state', 'priority', 'archived', 'delegate']
         widgets = {
             'state': forms.Select(attrs={'class': 'change-property-state'}),
             'archived': forms.CheckboxInput(
@@ -227,6 +240,22 @@ class MultiplePatchForm(forms.Form):
             className='change-property-state',
             label='Change state',
         )
+        if project.use_priorities:
+            self.fields['priority'] = OptionalModelChoiceField(
+                queryset=Priority.objects.order_by('-value'),
+                placeholder='Change priority',
+                className='change-property-priority',
+                label='Change priority',
+                required=False,
+                empty_label=None,
+            )
+
+    def clean_priority(self):
+        # not sent: leave the priority alone
+        priority = self.cleaned_data.get('priority')
+        if priority is None:
+            return self.fields['priority'].no_change_choice[0]
+        return priority
 
     def save(self, instance, commit=True):
         opts = instance.__class__._meta

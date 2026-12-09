@@ -388,11 +388,23 @@ def process_multiplepatch_form(request, form, action, patches, context):
         messages.warning(request, 'No patches selected; nothing updated')
         return errors
 
+    priority_field = form.fields.get('priority')
+    change_priority = priority_field and not priority_field.is_no_change(
+        form.cleaned_data['priority']
+    )
+
     changed_patches = 0
     for patch in patches:
         if not patch.is_editable(request.user):
             errors.append(
                 "You don't have permissions to edit patch '%s'" % patch.name
+            )
+            continue
+
+        if change_priority and not patch.can_set_priority(request.user):
+            errors.append(
+                "You don't have permissions to change the priority of "
+                "patch '%s'" % patch.name
             )
             continue
 
