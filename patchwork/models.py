@@ -14,7 +14,9 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_unicode_slug
 from django.core.validators import MaxValueValidator
+from django.core.validators import RegexValidator
 from django.db import models
+from django.db import transaction
 from django.urls import reverse
 from django.utils.functional import cached_property
 from django.utils import timezone as tz_utils
@@ -105,6 +107,11 @@ class Project(models.Model):
         help_text='Enable dependency tracking for patches and cover letters.',
     )
     use_tags = models.BooleanField(default=True)
+    use_priorities = models.BooleanField(
+        default=False,
+        help_text='Enable patch priorities. Run the matchpriorities command '
+        'after enabling them to give existing patches a priority.',
+    )
 
     def is_editable(self, user):
         if not user.is_authenticated:
@@ -259,6 +266,67 @@ class State(models.Model):
 
     class Meta:
         ordering = ['ordering']
+
+
+class Priority(models.Model):
+    """A patch priority: a number with a label. Higher numbers come first."""
+
+    name = models.CharField(max_length=100, unique=True)
+    slug = models.SlugField(max_length=100, unique=True)
+    value = models.PositiveSmallIntegerField(
+        unique=True, help_text='Higher values are listed first.'
+    )
+    color = models.CharField(
+        max_length=7,
+        default='#777777',
+        validators=[
+            RegexValidator(r'^#[0-9a-fA-F]{6}$', 'Use an #rrggbb color.')
+        ],
+        help_text='Label color, as #rrggbb.',
+    )
+    subject_match = models.CharField(
+        max_length=255,
+        blank=True,
+        validators=[validate_regex_compiles],
+        help_text='Regex matched against the name of new patches, prefixes '
+        'such as "[v2,1/3]" included, with the IGNORECASE flag. A new patch '
+        'gets the highest priority that matches, or the default one.',
+    )
+    default = models.BooleanField(
+        default=False, help_text='The priority of new patches.'
+    )
+
+    def matches(self, name):
+        if not self.subject_match or not name:
+            return False
+        return bool(re.search(self.subject_match, name, re.IGNORECASE))
+
+    def save(self, *args, **kwargs):
+        # there is a single default priority
+        with transaction.atomic():
+            super(Priority, self).save(*args, **kwargs)
+            if self.default:
+                Priority.objects.exclude(pk=self.pk).update(default=False)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        ordering = ['value']
+        verbose_name_plural = 'Priorities'
+
+
+def get_initial_patch_priority(name, priorities=None):
+    """The highest priority matching the subject, else the default one."""
+    if priorities is None:
+        priorities = Priority.objects.order_by('-value')
+    for priority in priorities:
+        if priority.matches(name):
+            return priority
+    for priority in priorities:
+        if priority.default:
+            return priority
+    return None
 
 
 class Tag(models.Model):
@@ -517,6 +585,9 @@ class Patch(SubmissionMixin):
     state = models.ForeignKey(State, null=True, on_delete=models.CASCADE)
     archived = models.BooleanField(default=False)
     hash = HashField(null=True, blank=True, db_index=True)
+    priority = models.ForeignKey(
+        Priority, null=True, blank=True, on_delete=models.PROTECT
+    )
 
     # series metadata
 
@@ -586,6 +657,13 @@ class Patch(SubmissionMixin):
         if self.hash is None and self.diff is not None:
             self.hash = hash_diff(self.diff)
 
+        if (
+            self._state.adding
+            and self.priority_id is None
+            and self.project.use_priorities
+        ):
+            self.priority = get_initial_patch_priority(self.name)
+
         super(Patch, self).save(**kwargs)
 
         self.refresh_tag_counts()
@@ -602,6 +680,12 @@ class Patch(SubmissionMixin):
             self._edited_by = user
             return True
         return False
+
+    def can_set_priority(self, user):
+        """Only maintainers and the delegate rank patches, not submitters."""
+        if not self.project.use_priorities or not user.is_authenticated:
+            return False
+        return user == self.delegate or self.project.is_editable(user)
 
     @staticmethod
     def filter_unique_checks(checks):

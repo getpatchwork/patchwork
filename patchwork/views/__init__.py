@@ -7,9 +7,11 @@ import json
 
 from django.contrib import messages
 from django.shortcuts import get_object_or_404
+from django.db.models import F
 from django.db.models import Prefetch
 
 from patchwork.filters import Filters
+from patchwork.filters import PriorityFilter
 from patchwork.forms import CreateBundleForm
 from patchwork.forms import MultiplePatchForm
 from patchwork.models import Bundle
@@ -41,17 +43,29 @@ def get_patch_ids(d, prefix='patch_id'):
 
 class Order(object):
     order_map = {
+        'priority': 'priority__value',
         'date': 'date',
         'name': 'name',
         'state': 'state__ordering',
         'submitter': 'submitter__name',
         'delegate': 'delegate__username',
     }
-    default_order = ('date', True)
+    default_order = ('priority', True)
+    # keys sorted descending by default
+    natural_reversed = {'priority', 'date'}
+    # tie-breakers, in their natural order: highest priority, then newest
+    secondary_orders = ('priority', 'date')
 
-    def __init__(self, str=None, editable=False):
+    def __init__(self, str=None, editable=False, use_priorities=False):
         self.reversed = False
         self.editable = editable
+        if not use_priorities:
+            # sort as without priorities: by date only
+            self.order_map = {
+                k: v for k, v in self.order_map.items() if k != 'priority'
+            }
+            self.default_order = ('date', True)
+            self.secondary_orders = ('date',)
         (self.order, self.reversed) = self.default_order
 
         if self.editable:
@@ -91,21 +105,26 @@ class Order(object):
             return 'up'
         return 'down'
 
+    def _order_by(self, name, reversed):
+        expression = F(self.order_map[name])
+        if name == 'priority':
+            # patches without a priority sort as the lowest one
+            if reversed:
+                return expression.desc(nulls_last=True)
+            return expression.asc(nulls_first=True)
+        return expression.desc() if reversed else expression.asc()
+
     def apply(self, qs):
-        q = self.order_map[self.order]
-        if self.reversed:
-            q = '-' + q
+        orders = [self._order_by(self.order, self.reversed)]
 
-        orders = [q]
-
-        # if we're using a non-default order, add the default as a secondary
-        # ordering. We reverse the default if the primary is reversed.
-        (default_name, default_reverse) = self.default_order
-        if self.order != default_name:
-            q = self.order_map[default_name]
-            if self.reversed ^ default_reverse:
-                q = '-' + q
-            orders.append(q)
+        # break ties by priority and date. They follow the primary order: in
+        # their natural direction when it is, reversed when it is reversed.
+        flipped = self.reversed != (self.order in self.natural_reversed)
+        for name in self.secondary_orders:
+            if name == self.order:
+                continue
+            reversed = (name in self.natural_reversed) != flipped
+            orders.append(self._order_by(name, reversed))
 
         return qs.order_by(*orders)
 
@@ -189,6 +208,8 @@ def generic_list(
         filter_settings = []
 
     filters = Filters(request)
+    if not project.use_priorities:
+        filters.remove(PriorityFilter)
     context = {
         'project': project,
         'projects': Project.objects.all(),
@@ -214,7 +235,11 @@ def generic_list(
         data = request.GET
     elif request.method == 'POST':
         data = request.POST
-    order = Order(data.get('order'), editable=editable_order)
+    order = Order(
+        data.get('order'),
+        editable=editable_order,
+        use_priorities=project.use_priorities,
+    )
 
     context.update(
         {
@@ -309,11 +334,13 @@ def generic_list(
 
     # but we will need to follow the state and submitter relations for
     # rendering the list template
+    priority = ['priority'] if project.use_priorities else []
     patches = patches.select_related(
-        'state', 'submitter', 'delegate', 'series'
+        'state', 'submitter', 'delegate', 'series', *priority
     )
 
     patches = patches.only(
+        *priority,
         'state',
         'submitter',
         'delegate',
@@ -361,11 +388,23 @@ def process_multiplepatch_form(request, form, action, patches, context):
         messages.warning(request, 'No patches selected; nothing updated')
         return errors
 
+    priority_field = form.fields.get('priority')
+    change_priority = priority_field and not priority_field.is_no_change(
+        form.cleaned_data['priority']
+    )
+
     changed_patches = 0
     for patch in patches:
         if not patch.is_editable(request.user):
             errors.append(
                 "You don't have permissions to edit patch '%s'" % patch.name
+            )
+            continue
+
+        if change_priority and not patch.can_set_priority(request.user):
+            errors.append(
+                "You don't have permissions to change the priority of "
+                "patch '%s'" % patch.name
             )
             continue
 

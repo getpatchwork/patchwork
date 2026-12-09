@@ -68,6 +68,36 @@ for use with other programs.
 
    list ID of project(s) to export. Export all projects if none specified.
 
+matchpriorities
+~~~~~~~~~~~~~~~
+
+.. program:: manage.py matchpriorities
+
+Give priorities to existing patches.
+
+.. code-block:: shell
+
+   ./manage.py matchpriorities [--archived] [--dry-run] [LINKNAME ...]
+
+New patches of projects using :ref:`priorities <overview-priorities>` get the
+highest priority whose subject regex matches, or the default priority. This
+command does the same for the existing patches without a priority or at the
+default priority, set by hand or not. Other patches keep their priority. Run
+it after enabling priorities in a project, or after adding a regex.
+
+.. option:: --archived
+
+   scan archived patches too.
+
+.. option:: --dry-run
+
+   only list the patches that would change.
+
+.. option:: LINKNAME
+
+   link name of project(s) to scan. Scan all projects using priorities if
+   none specified.
+
 parsearchive
 ~~~~~~~~~~~~
 

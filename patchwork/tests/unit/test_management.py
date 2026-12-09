@@ -9,6 +9,7 @@ import tempfile
 from io import StringIO
 
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
 
 from patchwork import models
@@ -168,3 +169,56 @@ class ReplacerelationsTest(TestCase):
         call_command('replacerelations', f2.name, stdout=out)
         self.assertEqual(models.PatchRelation.objects.count(), 3)
         os.unlink(f2.name)
+
+
+class MatchprioritiesTest(TestCase):
+    def test_matchpriorities(self):
+        prio = utils.create_priorities()
+        project = utils.create_project(use_priorities=True)
+        disabled = utils.create_patch(name='qux: bump to 4.0')
+        bump = utils.create_patch(project=project, priority=prio['medium'])
+        bump.name = 'foo: security bump to 1.2'
+        bump.save()
+        high = utils.create_patch(
+            project=project, name='bar: bump to 2.0', priority=prio['high']
+        )
+        archived = utils.create_patch(
+            project=project, priority=prio['medium'], archived=True
+        )
+        archived.name = 'baz: bump to 3.0'
+        archived.save()
+        other = utils.create_patch(project=project, name='foo: fix build')
+
+        out = StringIO()
+        call_command('matchpriorities', '--dry-run', stdout=out)
+        self.assertIn('%d Security bump' % bump.id, out.getvalue())
+        bump.refresh_from_db()
+        self.assertEqual(bump.priority, prio['medium'])
+
+        call_command('matchpriorities', project.linkname, stdout=out)
+        for patch, priority in (
+            (bump, 'security-bump'),
+            (high, 'high'),
+            (archived, 'medium'),
+            (other, 'medium'),
+        ):
+            patch.refresh_from_db()
+            self.assertEqual(patch.priority, prio[priority])
+
+        call_command('matchpriorities', '--archived', stdout=out)
+        archived.refresh_from_db()
+        self.assertEqual(archived.priority, prio['version-bump'])
+        disabled.refresh_from_db()
+        self.assertIsNone(disabled.priority)
+
+        # projects enabling priorities get them on their patches
+        disabled.project.use_priorities = True
+        disabled.project.save()
+        call_command('matchpriorities', stdout=out)
+        disabled.refresh_from_db()
+        self.assertEqual(disabled.priority, prio['version-bump'])
+
+    def test_unknown_project(self):
+        utils.create_project(linkname='plain')
+        with self.assertRaisesMessage(CommandError, 'nope, plain'):
+            call_command('matchpriorities', 'plain', 'nope')

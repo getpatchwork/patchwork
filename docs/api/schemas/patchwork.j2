@@ -597,6 +597,15 @@ paths:
             title: ''
             type: string
 {% endif %}
+{% if version >= (1, 5) %}
+        - in: query
+          name: priority
+          description: |
+            A priority slug or value to filter patches by.
+          schema:
+            title: ''
+            type: string
+{% endif %}
       responses:
         '200':
           description: 'List of patches'
@@ -2327,6 +2336,19 @@ components:
         state:
           title: State
           type: string
+{% if version >= (1, 5) %}
+        priority:
+          title: Priority
+          type:
+            - 'null'
+            - 'string'
+        priority_value:
+          title: Priority value
+          type:
+            - 'null'
+            - 'integer'
+          readOnly: true
+{% endif %}
         archived:
           title: Archived
           type: boolean
@@ -2463,6 +2485,14 @@ components:
         state:
           title: State
           type: string
+{% if version >= (1, 5) %}
+        priority:
+          title: Priority slug or value, null to clear it
+          oneOf:
+            - type: 'null'
+            - type: 'string'
+            - type: 'integer'
+{% endif %}
         archived:
           title: Archived
           type: boolean
@@ -2621,6 +2651,12 @@ components:
         show_dependencies:
           title: Whether the parse dependencies feature is enabled.
           type: boolean
+{% endif %}
+{% if version >= (1, 5) %}
+        use_priorities:
+          title: Whether patch priorities are enabled.
+          type: boolean
+          readOnly: true
 {% endif %}
     Series:
       type: object
@@ -3299,6 +3335,14 @@ components:
           items:
             type: string
           readOnly: true
+{% if version >= (1, 5) %}
+        priority:
+          title: Priority
+          type: array
+          items:
+            type: string
+          readOnly: true
+{% endif %}
         archived:
           title: Archived
           type: array

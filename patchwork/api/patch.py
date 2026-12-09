@@ -8,14 +8,21 @@
 import email.parser
 
 from django.core.exceptions import ValidationError
+from django.db.models import Case
+from django.db.models import F
+from django.db.models import When
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 from rest_framework.exceptions import APIException
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.filters import OrderingFilter
+from rest_framework.filters import SearchFilter
 from rest_framework.generics import ListAPIView
 from rest_framework.generics import RetrieveUpdateAPIView
+from rest_framework import serializers
 from rest_framework.relations import RelatedField
 from rest_framework.reverse import reverse
+from rest_framework.serializers import IntegerField
 from rest_framework.serializers import SerializerMethodField
 from rest_framework import status
 
@@ -27,9 +34,12 @@ from patchwork.api.embedded import PersonSerializer
 from patchwork.api.embedded import ProjectSerializer
 from patchwork.api.embedded import SeriesSerializer
 from patchwork.api.embedded import UserSerializer
+from patchwork.api.filters import DjangoFilterBackend
 from patchwork.api.filters import PatchFilterSet
+from patchwork.api.utils import has_version
 from patchwork.models import Patch
 from patchwork.models import PatchRelation
+from patchwork.models import Priority
 from patchwork.models import State
 from patchwork.parser import clean_subject
 
@@ -68,6 +78,38 @@ class StateField(RelatedField):
         return State.objects.all()
 
 
+class PriorityField(RelatedField):
+    """Show the priority as its slug; take a slug or a priority value."""
+
+    default_error_messages = {
+        'invalid_choice': _(
+            'Invalid priority {name}. Expected one of: {choices}.'
+        ),
+    }
+
+    def to_internal_value(self, data):
+        try:
+            lookup = {'value': IntegerField().to_internal_value(data)}
+        except serializers.ValidationError:
+            lookup = {'slug__iexact': str(data)}
+        try:
+            return self.get_queryset().get(**lookup)
+        except Priority.DoesNotExist:
+            self.fail(
+                'invalid_choice',
+                name=data,
+                choices=', '.join(
+                    '%s (%d)' % (x.slug, x.value) for x in self.get_queryset()
+                ),
+            )
+
+    def to_representation(self, obj):
+        return obj.slug
+
+    def get_queryset(self):
+        return Priority.objects.all()
+
+
 class PatchConflict(APIException):
     status_code = status.HTTP_409_CONFLICT
     default_detail = (
@@ -81,6 +123,8 @@ class PatchListSerializer(BaseHyperlinkedModelSerializer):
     web_url = SerializerMethodField()
     project = ProjectSerializer(read_only=True)
     state = StateField()
+    priority = PriorityField(required=False, allow_null=True)
+    priority_value = SerializerMethodField()
     submitter = PersonSerializer(read_only=True)
     delegate = UserSerializer(allow_null=True)
     mbox = SerializerMethodField()
@@ -122,6 +166,36 @@ class PatchListSerializer(BaseHyperlinkedModelSerializer):
         # model
         return {}
 
+    def get_priority_value(self, instance):
+        return instance.priority.value if instance.priority else None
+
+    def get_fields(self):
+        fields = super().get_fields()
+        # older API versions don't know the fields: ignore them on input too
+        request = self.context.get('request')
+        if request and not has_version(request, '1.5'):
+            fields.pop('priority', None)
+            fields.pop('priority_value', None)
+        return fields
+
+    def validate_priority(self, value):
+        if value == self.instance.priority:
+            return value
+        if not self.instance.project.use_priorities:
+            # listed as null without priorities
+            if value is None:
+                return self.instance.priority
+            raise ValidationError(
+                'Priorities are disabled for the project of this patch.'
+            )
+        user = self.context['request'].user
+        if not self.instance.can_set_priority(user):
+            raise PermissionDenied(
+                'Only maintainers and the delegate can change the priority '
+                'of a patch.'
+            )
+        return value
+
     def validate_delegate(self, value):
         """Check that the delgate is a maintainer of the patch's project."""
         if not value:
@@ -151,6 +225,9 @@ class PatchListSerializer(BaseHyperlinkedModelSerializer):
                 x for x in data['related'] if x['id'] != data['id']
             ]
 
+        if 'priority' in data and not instance.project.use_priorities:
+            data['priority'] = data['priority_value'] = None
+
         return data
 
     class Meta:
@@ -167,6 +244,8 @@ class PatchListSerializer(BaseHyperlinkedModelSerializer):
             'commit_ref',
             'pull_url',
             'state',
+            'priority',
+            'priority_value',
             'archived',
             'hash',
             'submitter',
@@ -195,6 +274,7 @@ class PatchListSerializer(BaseHyperlinkedModelSerializer):
             'check',
             'checks',
             'tags',
+            'priority_value',
         )
         versioned_fields = {
             '1.1': ('comments', 'web_url'),
@@ -202,6 +282,7 @@ class PatchListSerializer(BaseHyperlinkedModelSerializer):
                 'list_archive_url',
                 'related',
             ),
+            '1.5': ('priority', 'priority_value'),
         }
         extra_kwargs = {
             'url': {'view_name': 'api-patch-detail'},
@@ -353,12 +434,36 @@ class PatchListPagination(LinkHeaderPagination):
         return [patches[pk] for pk in ids if pk in patches]
 
 
+class PatchOrderingFilter(OrderingFilter):
+    """Order by priority value, patches without one as the lowest."""
+
+    def get_ordering(self, request, queryset, view):
+        ordering = []
+        for field in super().get_ordering(request, queryset, view):
+            if field.lstrip('-') != 'priority':
+                ordering.append(field)
+            elif has_version(request, '1.5'):
+                # as listed: no priority in projects without priorities
+                value = Case(
+                    When(
+                        project__use_priorities=True, then=F('priority__value')
+                    )
+                )
+                ordering.append(
+                    value.desc(nulls_last=True)
+                    if field.startswith('-')
+                    else value.asc(nulls_first=True)
+                )
+        return ordering or self.get_default_ordering(view)
+
+
 class PatchList(ListAPIView):
     """List patches."""
 
     permission_classes = (PatchworkPermission,)
     serializer_class = PatchListSerializer
     pagination_class = PatchListPagination
+    filter_backends = (DjangoFilterBackend, SearchFilter, PatchOrderingFilter)
     filter_class = filterset_class = PatchFilterSet
     search_fields = ('name',)
     ordering_fields = (
@@ -367,6 +472,7 @@ class PatchList(ListAPIView):
         'project',
         'date',
         'state',
+        'priority',
         'archived',
         'submitter',
         'check',
@@ -385,7 +491,7 @@ class PatchList(ListAPIView):
                 'series__project',
                 'related__patches__project',
             )
-            .select_related('state', 'submitter', 'series')
+            .select_related('state', 'priority', 'submitter', 'series')
             .defer('content', 'diff', 'headers')
         )
 
@@ -410,6 +516,11 @@ class PatchDetail(RetrieveUpdateAPIView):
             Patch.objects.all()
             .prefetch_related('check_set', 'related__patches__project')
             .select_related(
-                'project', 'state', 'submitter', 'delegate', 'series'
+                'project',
+                'state',
+                'priority',
+                'submitter',
+                'delegate',
+                'series',
             )
         )

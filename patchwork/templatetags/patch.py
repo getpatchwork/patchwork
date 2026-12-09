@@ -6,6 +6,7 @@
 
 from django import template
 from django.utils.html import escape
+from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 
 from patchwork.models import Check
@@ -30,6 +31,22 @@ def patch_tags(patch):
     # counts are integers; titles contain tag names set by project maintainers
     return mark_safe(  # noqa: S308
         '<span title="%s">%s</span>' % (' / '.join(titles), ' '.join(counts))
+    )
+
+
+@register.filter(name='patch_priority')
+def patch_priority(patch):
+    priority = patch.priority
+    if priority is None:
+        return ''
+    # the color is validated as #rrggbb by the model
+    return format_html(
+        '<span class="label priority-{}" style="background-color: {}" '
+        'title="Priority {}">{}</span>',
+        priority.slug,
+        priority.color,
+        priority.value,
+        priority.name,
     )
 
 

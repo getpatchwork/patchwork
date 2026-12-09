@@ -336,12 +336,14 @@ files:
 
    $ sudo -u www-data python3 manage.py migrate
    $ sudo python3 manage.py collectstatic
-   $ sudo -u www-data python3 manage.py loaddata default_tags default_states
+   $ sudo -u www-data python3 manage.py loaddata default_tags default_states \
+       default_priorities
 
 .. note::
 
-   The above ``default_tags`` and ``default_states`` fixtures above are just
-   that: defaults. You can modify these to fit your own requirements.
+   The above ``default_tags``, ``default_states`` and ``default_priorities``
+   fixtures above are just that: defaults. You can modify these to fit your
+   own requirements.
 
 Finally, it may be helpful to start the development server quickly to ensure
 you can see *something*. For this to function, you will need to add the

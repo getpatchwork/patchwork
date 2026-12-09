@@ -13,7 +13,7 @@ info:
   license:
     name: GPL v2 License
     url: https://www.gnu.org/licenses/gpl-2.0.html
-  version: '1.4'
+  version: '1.5'
 paths:
   /api:
     get:
@@ -575,6 +575,13 @@ paths:
           description: |
             The patch message-id as a case-sensitive string, without leading or
             trailing angle brackets, to filter by.
+          schema:
+            title: ''
+            type: string
+        - in: query
+          name: priority
+          description: |
+            A priority slug or value to filter patches by.
           schema:
             title: ''
             type: string
@@ -2245,6 +2252,17 @@ components:
         state:
           title: State
           type: string
+        priority:
+          title: Priority
+          type:
+            - 'null'
+            - 'string'
+        priority_value:
+          title: Priority value
+          type:
+            - 'null'
+            - 'integer'
+          readOnly: true
         archived:
           title: Archived
           type: boolean
@@ -2377,6 +2395,12 @@ components:
         state:
           title: State
           type: string
+        priority:
+          title: Priority slug or value, null to clear it
+          oneOf:
+            - type: 'null'
+            - type: 'string'
+            - type: 'integer'
         archived:
           title: Archived
           type: boolean
@@ -2528,6 +2552,10 @@ components:
         show_dependencies:
           title: Whether the parse dependencies feature is enabled.
           type: boolean
+        use_priorities:
+          title: Whether patch priorities are enabled.
+          type: boolean
+          readOnly: true
     Series:
       type: object
       title: Series
@@ -3173,6 +3201,12 @@ components:
           readOnly: true
         commit_ref:
           title: Commit ref
+          type: array
+          items:
+            type: string
+          readOnly: true
+        priority:
+          title: Priority
           type: array
           items:
             type: string

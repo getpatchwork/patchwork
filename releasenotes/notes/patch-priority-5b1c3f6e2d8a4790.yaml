@@ -1,0 +1,28 @@
+---
+features:
+  - |
+    Projects can now enable patch priorities. A priority is a number with a
+    label: the new ``default_priorities`` fixture provides "High" (30),
+    "Medium" (20) and "Low" (10). The patch lists are sorted by priority by
+    default and can be filtered by it. Maintainers and delegates change it
+    from the patch page, or for many patches at once from the lists.
+  - |
+    Administrators edit the priorities in the admin interface. Each one can
+    have a subject regex: new patches get the highest priority whose regex
+    matches, or the default priority. The new ``matchpriorities`` management
+    command applies the regexes to existing patches.
+api:
+  - |
+    The REST API version has been bumped to v1.5. Patches have a ``priority``
+    field, the priority slug, which can be set with a slug or a value or
+    cleared with null, filtered and ordered on, and a read-only
+    ``priority_value`` field. Both are null for projects without priorities.
+    Projects have a read-only ``use_priorities`` field.
+upgrade:
+  - |
+    Priorities are disabled in every project, and projects without
+    priorities work as before. To use them, load the default priorities with
+    ``./manage.py loaddata default_priorities`` or create priorities in the
+    admin interface, enable them for a project, and run the
+    ``matchpriorities`` management command to give its existing patches a
+    priority.

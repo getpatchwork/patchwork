@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<django-objects version="1.0">
+
+  <!-- default priorities -->
+  <object pk="1" model="patchwork.priority">
+    <field type="CharField" name="name">High</field>
+    <field type="SlugField" name="slug">high</field>
+    <field type="PositiveSmallIntegerField" name="value">30</field>
+    <field type="CharField" name="color">#d9534f</field>
+    <field type="CharField" name="subject_match"></field>
+    <field type="BooleanField" name="default">False</field>
+  </object>
+  <object pk="2" model="patchwork.priority">
+    <field type="CharField" name="name">Medium</field>
+    <field type="SlugField" name="slug">medium</field>
+    <field type="PositiveSmallIntegerField" name="value">20</field>
+    <field type="CharField" name="color">#777777</field>
+    <field type="CharField" name="subject_match"></field>
+    <field type="BooleanField" name="default">True</field>
+  </object>
+  <object pk="3" model="patchwork.priority">
+    <field type="CharField" name="name">Low</field>
+    <field type="SlugField" name="slug">low</field>
+    <field type="PositiveSmallIntegerField" name="value">10</field>
+    <field type="CharField" name="color">#999999</field>
+    <field type="CharField" name="subject_match"></field>
+    <field type="BooleanField" name="default">False</field>
+  </object>
+</django-objects>

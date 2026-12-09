@@ -99,6 +99,7 @@ if ! python manage.py migrate sessions --check -v0; then
     python manage.py migrate #> /dev/null
     python manage.py loaddata default_tags #> /dev/null
     python manage.py loaddata default_states #> /dev/null
+    python manage.py loaddata default_priorities #> /dev/null
     python manage.py loaddata default_projects #> /dev/null
 fi
 

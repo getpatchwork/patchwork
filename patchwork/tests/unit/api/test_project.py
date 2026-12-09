@@ -280,6 +280,19 @@ class TestProjectAPI(utils.APITestCase):
         self.assertEqual(status.HTTP_200_OK, resp.status_code)
         self.assertNotEqual(resp.data['link_name'], 'test')
 
+    def test_update_use_priorities(self):
+        """Only administrators enable priorities, in the admin."""
+        project = create_project()
+
+        self.client.authenticate(user=create_maintainer(project))
+        resp = self.client.patch(
+            self.api_url(project.id),
+            {'use_priorities': True},
+            validate_request=False,
+        )
+        self.assertEqual(status.HTTP_200_OK, resp.status_code)
+        self.assertFalse(resp.data['use_priorities'])
+
     def test_delete(self):
         """Ensure deletions are rejected."""
         project = create_project()

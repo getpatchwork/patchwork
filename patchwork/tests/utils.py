@@ -18,6 +18,7 @@ from patchwork.models import Patch
 from patchwork.models import PatchComment
 from patchwork.models import PatchRelation
 from patchwork.models import Person
+from patchwork.models import Priority
 from patchwork.models import Project
 from patchwork.models import Series
 from patchwork.models import SeriesReference
@@ -125,6 +126,42 @@ def create_maintainer(project=None, **kwargs):
     profile.save()
 
     return user
+
+
+def create_priority(**kwargs):
+    """Create 'Priority' object."""
+    num = Priority.objects.count()
+
+    values = {
+        'name': 'priority_%d' % num,
+        'slug': 'priority-%d' % num,
+        'value': (num + 1) * 10,
+    }
+    values.update(kwargs)
+
+    return Priority.objects.create(**values)
+
+
+def create_priorities():
+    """Create the priorities of the documentation example, by slug."""
+    priorities = (
+        create_priority(
+            name='Security bump',
+            slug='security-bump',
+            value=50,
+            subject_match=r'\bsecurity\b.*\bbump\b',
+        ),
+        create_priority(
+            name='Version bump',
+            slug='version-bump',
+            value=40,
+            subject_match=r'\bbump\b',
+        ),
+        create_priority(name='High', slug='high', value=30),
+        create_priority(name='Medium', slug='medium', value=20, default=True),
+        create_priority(name='Low', slug='low', value=10),
+    )
+    return {priority.slug: priority for priority in priorities}
 
 
 def create_state(**kwargs):

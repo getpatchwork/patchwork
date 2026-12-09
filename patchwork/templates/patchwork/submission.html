@@ -37,6 +37,12 @@
     <td>{{ submission.state.name }}{% if submission.archived %}, archived{% endif %}</td>
   </tr>
 {% endif %}
+{% if project.use_priorities and submission.priority %}
+  <tr>
+    <th>Priority</th>
+    <td>{{ submission|patch_priority }}</td>
+  </tr>
+{% endif %}
 {% if submission.commit_ref %}
   <tr>
     <th>Commit</th>

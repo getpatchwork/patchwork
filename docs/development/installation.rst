@@ -364,6 +364,10 @@ fixtures provide.
 ``default_states.xml``
   The states that a patch can be in. For example: ``Accepted``, ``Rejected``
 
+``default_priorities.xml``
+  The priorities of patches, for projects using them: ``High``, ``Medium``
+  and ``Low``
+
 ``default_projects.xml``
   A default project that you can then upload patches for
 
@@ -371,7 +375,7 @@ These can be loaded using the ``loaddata`` command:
 
 .. code-block:: shell
 
-   (.venv)$ ./manage.py loaddata default_tags default_states default_projects
+   (.venv)$ ./manage.py loaddata default_tags default_states default_priorities default_projects
 
 You should also take the opportunity to create a "superuser". You can do this
 using the aptly-named ``createsuperuser`` command:
