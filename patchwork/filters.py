@@ -8,9 +8,12 @@ from urllib.parse import quote
 
 from django.contrib.auth.models import User
 from django.utils.html import escape
+from django.utils.html import format_html
+from django.utils.html import format_html_join
 from django.utils.safestring import mark_safe
 
 from patchwork.models import Person
+from patchwork.models import Priority
 from patchwork.models import Series
 from patchwork.models import State
 
@@ -282,6 +285,56 @@ class StateFilter(Filter):
         return mark_safe(out)  # noqa: S308
 
 
+class PriorityFilter(Filter):
+    name = 'Priority'
+    param = 'priority'
+
+    def __init__(self, filters):
+        super(PriorityFilter, self).__init__(filters)
+        self.priority = None
+
+    @property
+    def condition(self):
+        return self.priority.name
+
+    @property
+    def key(self):
+        if self.priority is None:
+            return None
+        return self.priority.value
+
+    @key.setter
+    def key(self, key):
+        self.priority = None
+        self.applied = False
+        try:
+            self.priority = Priority.objects.get(value=int(key))
+        except (ValueError, Priority.DoesNotExist):
+            return
+        self.applied = True
+
+    @property
+    def kwargs(self):
+        return {'priority': self.priority}
+
+    @property
+    def form(self):
+        options = format_html_join(
+            '',
+            '<option value="{}"{}>{}</option>',
+            (
+                (p.value, ' selected' if p == self.priority else '', p.name)
+                for p in Priority.objects.order_by('-value')
+            ),
+        )
+        return format_html(
+            '<select name="{}" class="form-control">'
+            '<option value="">any</option>{}</select>',
+            self.param,
+            options,
+        )
+
+
 class SearchFilter(Filter):
     name = 'Search'
     param = 'q'
@@ -523,6 +576,7 @@ FILTERS = [
     SeriesFilter,
     SubmitterFilter,
     StateFilter,
+    PriorityFilter,
     SearchFilter,
     ArchiveFilter,
     DelegateFilter,
@@ -536,6 +590,11 @@ class Filters:
 
         for f in self._filters:
             f.parse(self.values)
+
+    def remove(self, filterclass):
+        self._filters = [
+            f for f in self._filters if not isinstance(f, filterclass)
+        ]
 
     @property
     def params(self):

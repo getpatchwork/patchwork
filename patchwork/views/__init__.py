@@ -11,6 +11,7 @@ from django.db.models import F
 from django.db.models import Prefetch
 
 from patchwork.filters import Filters
+from patchwork.filters import PriorityFilter
 from patchwork.forms import CreateBundleForm
 from patchwork.forms import MultiplePatchForm
 from patchwork.models import Bundle
@@ -207,6 +208,8 @@ def generic_list(
         filter_settings = []
 
     filters = Filters(request)
+    if not project.use_priorities:
+        filters.remove(PriorityFilter)
     context = {
         'project': project,
         'projects': Project.objects.all(),
