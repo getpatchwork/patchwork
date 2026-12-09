@@ -16,6 +16,7 @@ from patchwork.tests.unit.api import utils
 from patchwork.tests.utils import create_maintainer
 from patchwork.tests.utils import create_patch
 from patchwork.tests.utils import create_patches
+from patchwork.tests.utils import create_priorities
 from patchwork.tests.utils import create_person
 from patchwork.tests.utils import create_project
 from patchwork.tests.utils import create_series
@@ -482,3 +483,175 @@ class TestPatchAPI(utils.APITestCase):
         self.client.authenticate(user=user)
         resp = self.client.delete(self.api_url(patch.id))
         self.assertEqual(status.HTTP_405_METHOD_NOT_ALLOWED, resp.status_code)
+
+    def test_list_priority(self):
+        """List patches with their priority, from v1.5."""
+        create_priorities()
+        patch = create_patch(
+            project=create_project(use_priorities=True),
+            name='package/foo: bump to version 1.2',
+        )
+
+        resp = self.client.get(self.api_url())
+        self.assertEqual(status.HTTP_200_OK, resp.status_code)
+        self.assertEqual('version-bump', resp.data[0]['priority'])
+        self.assertEqual(40, resp.data[0]['priority_value'])
+
+        resp = self.client.get(self.api_url(version='1.4'))
+        self.assertEqual(status.HTTP_200_OK, resp.status_code)
+        self.assertNotIn('priority', resp.data[0])
+        self.assertNotIn('priority_value', resp.data[0])
+
+        resp = self.client.get(self.api_url(patch.id, version='1.4'))
+        self.assertNotIn('priority', resp.data)
+
+    def test_list_filter_priority(self):
+        """Filter patches by priority slug or value."""
+        priorities = create_priorities()
+        project = create_project(use_priorities=True)
+        low = create_patch(project=project, priority=priorities['low'])
+        create_patch(project=project)
+
+        resp = self.client.get(self.api_url(), {'priority': 'low'})
+        self.assertEqual([low.id], [x['id'] for x in resp.data])
+
+        resp = self.client.get(self.api_url(), {'priority': '10'})
+        self.assertEqual([low.id], [x['id'] for x in resp.data])
+
+        resp = self.client.get(self.api_url(), {'priority': 'LOW'})
+        self.assertEqual([low.id], [x['id'] for x in resp.data])
+
+        # listed without a priority: not matched either
+        create_patch(project=create_project(), priority=priorities['low'])
+        resp = self.client.get(self.api_url(), {'priority': 'low'})
+        self.assertEqual([low.id], [x['id'] for x in resp.data])
+
+        resp = self.client.get(
+            self.api_url(), {'priority': 'urgent'}, validate_request=False
+        )
+        self.assertEqual(0, len(resp.data))
+
+    def test_list_order_priority(self):
+        """Order patches by priority value."""
+        priorities = create_priorities()
+        project = create_project(use_priorities=True)
+        high = create_patch(project=project, priority=priorities['high'])
+        security = create_patch(project=project, name='foo: security bump')
+        medium = create_patch(project=project)
+        # patches listed without a priority are the lowest
+        none = create_patch(project=project)
+        none.priority = None
+        none.save()
+        disabled = create_patch(
+            project=create_project(), priority=priorities['security-bump']
+        )
+
+        resp = self.client.get(self.api_url(), {'order': '-priority'})
+        self.assertEqual(
+            [security.id, high.id, medium.id],
+            [x['id'] for x in resp.data[:3]],
+        )
+        self.assertEqual(
+            {none.id, disabled.id}, {x['id'] for x in resp.data[3:]}
+        )
+
+        resp = self.client.get(self.api_url(), {'order': 'priority'})
+        self.assertEqual(
+            [high.id, security.id], [x['id'] for x in resp.data[-2:]]
+        )
+
+        # older versions don't know the field: default order
+        resp = self.client.get(
+            self.api_url(version='1.4'), {'order': '-priority'}
+        )
+        self.assertEqual(
+            [high.id, security.id, medium.id, none.id, disabled.id],
+            [x['id'] for x in resp.data],
+        )
+
+    def test_update_priority(self):
+        """Only maintainers and the delegate change the priority."""
+        create_priorities()
+        project = create_project(use_priorities=True)
+        user = create_user()
+        patch = create_patch(project=project, submitter=user.person_set.get())
+
+        self.client.authenticate(user=user)
+        resp = self.client.patch(self.api_url(patch.id), {'priority': 'high'})
+        self.assertEqual(status.HTTP_403_FORBIDDEN, resp.status_code)
+
+        # submitters can still send the current value
+        resp = self.client.patch(
+            self.api_url(patch.id), {'priority': 'medium'}
+        )
+        self.assertEqual(status.HTTP_200_OK, resp.status_code, resp)
+
+        self.client.authenticate(user=create_maintainer(project))
+        resp = self.client.patch(self.api_url(patch.id), {'priority': 'high'})
+        self.assertEqual(status.HTTP_200_OK, resp.status_code, resp)
+        self.assertEqual('high', resp.data['priority'])
+        self.assertEqual(30, resp.data['priority_value'])
+
+        # a value works as well as a slug
+        resp = self.client.patch(self.api_url(patch.id), {'priority': '10'})
+        self.assertEqual(status.HTTP_200_OK, resp.status_code, resp)
+        patch.refresh_from_db()
+        self.assertEqual('low', patch.priority.slug)
+
+        # JSON numbers too, if whole
+        resp = self.client.patch(
+            self.api_url(patch.id), {'priority': 20}, format='json'
+        )
+        self.assertEqual(status.HTTP_200_OK, resp.status_code, resp)
+        self.assertEqual('medium', resp.data['priority'])
+
+        for priority in ('urgent', 30.9, True):
+            resp = self.client.patch(
+                self.api_url(patch.id),
+                {'priority': priority},
+                format='json',
+                validate_request=False,
+            )
+            self.assertEqual(status.HTTP_400_BAD_REQUEST, resp.status_code)
+
+        # null clears it
+        resp = self.client.patch(
+            self.api_url(patch.id), {'priority': None}, format='json'
+        )
+        self.assertEqual(status.HTTP_200_OK, resp.status_code, resp)
+        self.assertIsNone(resp.data['priority'])
+        patch.refresh_from_db()
+        self.assertIsNone(patch.priority)
+
+        # older versions don't know the field, valid or not
+        for priority in ('high', 'urgent'):
+            resp = self.client.patch(
+                self.api_url(patch.id, version='1.4'),
+                {'priority': priority},
+                validate_request=False,
+            )
+            self.assertEqual(status.HTTP_200_OK, resp.status_code, resp)
+            patch.refresh_from_db()
+            self.assertIsNone(patch.priority)
+
+    def test_priority_disabled(self):
+        """Without priorities, they are null and cannot be set."""
+        project = create_project()
+        patch = create_patch(
+            project=project, priority=create_priorities()['high']
+        )
+
+        resp = self.client.get(self.api_url(patch.id))
+        self.assertIsNone(resp.data['priority'])
+        self.assertIsNone(resp.data['priority_value'])
+
+        self.client.authenticate(user=create_maintainer(project))
+        resp = self.client.patch(
+            self.api_url(patch.id), {'priority': None}, format='json'
+        )
+        self.assertEqual(status.HTTP_200_OK, resp.status_code, resp)
+
+        resp = self.client.patch(self.api_url(patch.id), {'priority': 'low'})
+        self.assertEqual(status.HTTP_400_BAD_REQUEST, resp.status_code)
+        patch.refresh_from_db()
+        self.assertEqual('high', patch.priority.slug)

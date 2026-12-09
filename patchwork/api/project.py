@@ -40,9 +40,11 @@ class ProjectSerializer(BaseHyperlinkedModelSerializer):
             'list_archive_url_format',
             'commit_url_format',
             'show_dependencies',
+            'use_priorities',
         )
         read_only_fields = (
             'name',
+            'use_priorities',
             'link_name',
             'list_id',
             'list_email',
@@ -57,6 +59,7 @@ class ProjectSerializer(BaseHyperlinkedModelSerializer):
                 'commit_url_format',
             ),
             '1.4': ('show_dependencies',),
+            '1.5': ('use_priorities',),
         }
         extra_kwargs = {
             'url': {'view_name': 'api-project-detail'},

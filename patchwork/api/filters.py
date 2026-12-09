@@ -22,6 +22,7 @@ from patchwork.models import Cover
 from patchwork.models import Event
 from patchwork.models import Patch
 from patchwork.models import Person
+from patchwork.models import Priority
 from patchwork.models import Project
 from patchwork.models import Series
 from patchwork.models import State
@@ -129,6 +130,25 @@ class StateFilter(ModelMultipleChoiceFilter):
     field_class = StateChoiceField
 
 
+class PriorityChoiceField(ModelMultipleChoiceField):
+    def _get_filter(self, value):
+        try:
+            return 'value', int(value)
+        except ValueError:
+            return 'slug__iexact', value
+
+
+class PriorityFilter(ModelMultipleChoiceFilter):
+    field_class = PriorityChoiceField
+
+    def filter(self, qs, value):
+        qs = super().filter(qs, value)
+        if value:
+            # the API shows no priority in projects without priorities
+            qs = qs.filter(project__use_priorities=True)
+        return qs
+
+
 class UserChoiceField(ModelMultipleChoiceField):
     alternate_lookup = 'username__iexact'
 
@@ -206,6 +226,7 @@ class PatchFilterSet(TimestampMixin, BaseFilterSet):
     state = StateFilter(queryset=State.objects.all(), distinct=False)
     hash = CharFilter(lookup_expr='iexact')
     msgid = CharFilter(method=msgid_filter)
+    priority = PriorityFilter(queryset=Priority.objects.all(), distinct=False)
 
     class Meta:
         model = Patch
@@ -222,9 +243,11 @@ class PatchFilterSet(TimestampMixin, BaseFilterSet):
             'archived',
             'hash',
             'msgid',
+            'priority',
         )
         versioned_fields = {
             '1.2': ('hash', 'msgid'),
+            '1.5': ('priority',),
         }
 
 
