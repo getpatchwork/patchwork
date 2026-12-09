@@ -17,6 +17,7 @@ from patchwork.models import Patch
 from patchwork.models import PatchComment
 from patchwork.models import PatchRelation
 from patchwork.models import Person
+from patchwork.models import Priority
 from patchwork.models import Project
 from patchwork.models import Series
 from patchwork.models import SeriesReference
@@ -66,6 +67,21 @@ class PersonAdmin(admin.ModelAdmin):
         return bool(person.user)
 
 
+@admin.register(Priority)
+class PriorityAdmin(admin.ModelAdmin):
+    list_display = (
+        'name',
+        'value',
+        'slug',
+        'color',
+        'subject_match',
+        'default',
+    )
+    list_editable = ('value', 'color', 'subject_match', 'default')
+    prepopulated_fields = {'slug': ('name',)}
+    ordering = ('-value',)
+
+
 @admin.register(State)
 class StateAdmin(admin.ModelAdmin):
     list_display = ('name', 'action_required')
@@ -86,12 +102,13 @@ class PatchAdmin(admin.ModelAdmin):
         'submitter',
         'project',
         'state',
+        'priority',
         'date',
         'archived',
         'is_pull_request',
     )
-    list_filter = ('project', 'submitter', 'state', 'archived')
-    list_select_related = ('submitter', 'project', 'state')
+    list_filter = ('project', 'submitter', 'state', 'priority', 'archived')
+    list_select_related = ('submitter', 'project', 'state', 'priority')
     search_fields = ('name', 'submitter__name', 'submitter__email')
     date_hierarchy = 'date'
 
