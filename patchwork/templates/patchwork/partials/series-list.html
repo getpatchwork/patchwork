@@ -8,14 +8,14 @@
 {% include "patchwork/partials/pagination.html" %}
 
 {% if order.editable %}
-<table class="patchlist">
+<table class="patch-list">
   <tr>
-    <td class="patchlistreorder">
-      <form method="post" id="reorderform">
+    <td class="patch-list-reorder">
+      <form method="post" id="reorder-form">
         {% csrf_token %}
-        <input type="hidden" name="form" value="reorderform"/>
+        <input type="hidden" name="form" value="reorder-form"/>
         <input type="hidden" name="order_start" value="0"/>
-        <span id="reorderhelp"></span>
+        <span id="reorder-help"></span>
         <input id="reorder-cancel" type="button" value="Cancel" onClick="order_cancel_click(this)"/>
         <input id="reorder-change" type="button" value="Change order" onClick="order_button_click(this)"/>
       </form>
@@ -26,7 +26,7 @@
 
 {% if page.paginator.long_page and user.is_authenticated %}
 <div class="floaty">
-  <a title="jump to form" href="#patchforms">
+  <a title="jump to form" href="#series-list-form">
     <span style="font-size: 120%">&#9662;</span>
   </a>
 </div>
@@ -34,26 +34,26 @@
 
 <script type="text/javascript">
 $(document).ready(function() {
-    $('#serieslist').stickyTableHeaders();
+    $('#series-list').stickyTableHeaders();
 
-    $('#serieslist').checkboxes('range', true);
+    $('#series-list').checkboxes('range', true);
 
     $('#check-all').change(function(e) {
         if(this.checked) {
-            $('#serieslist > tbody').checkboxes('check');
+            $('#series-list > tbody').checkboxes('check');
         } else {
-            $('#serieslist > tbody').checkboxes('uncheck');
+            $('#series-list > tbody').checkboxes('uncheck');
         }
         e.preventDefault();
     });
 });
 </script>
 
-<form method="post">
+<form method="post" id="series-list-form">
   {% csrf_token %}
-  <input type="hidden" name="form" value="serieslistform"/>
+  <input type="hidden" name="form" value="series-list-form"/>
   <input type="hidden" name="project" value="{{project.id}}"/>
-  <table id="serieslist" class="table table-hover table-extra-condensed table-striped pw-list" data-toggle="checkboxes" data-range="true">
+  <table id="series-list" class="table table-hover table-extra-condensed table-striped pw-list" data-toggle="checkboxes" data-range="true">
     <thead>
       <tr>
 {% if user.is_authenticated %}
@@ -146,7 +146,7 @@ $(document).ready(function() {
 
     <tbody>
 {% for series in page.object_list %}
-      <tr id="series_row:{{series.id}}">
+      <tr id="series-row:{{series.id}}">
 {% if user.is_authenticated %}
         <td style="text-align: center;">
           <input type="checkbox" name="series_id:{{series.id}}"/>
