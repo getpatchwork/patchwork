@@ -8,6 +8,7 @@ import datetime
 from urllib.parse import quote
 
 from django.contrib.auth.models import User
+from django.db.models import Q
 from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
@@ -832,7 +833,14 @@ class Filters:
     def available_filters(self):
         return self._filters
 
-    def apply(self, queryset):
+    def apply(self, queryset, combine=False):
+        if combine:
+            condition = Q()
+            for f in self._filters:
+                if f.applied:
+                    condition &= Q(**f.kwargs)
+            return queryset.filter(condition)
+
         kwargs = collections.OrderedDict()
         for f in self._filters:
             if f.applied:
