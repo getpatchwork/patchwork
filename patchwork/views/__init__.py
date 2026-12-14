@@ -8,7 +8,7 @@ from collections import defaultdict
 
 from django.contrib import messages
 from django.shortcuts import get_object_or_404
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 
 from patchwork.filters import FILTERS, Filters, SERIES_FILTERS
 from patchwork.forms import CreateBundleForm
@@ -296,6 +296,38 @@ def _attach_series_summary(series_page, project):
             )
             for tag in display_tags
         ]
+
+    # Hint when a newer version of the same series has been posted. Series
+    # versions are stored as separate rows (the parser groups patches by
+    # version), so a series is considered superseded when another series
+    # shares its name, submitter and project but carries a higher version.
+    # Collect the sibling versions for the whole page with a single query.
+    sibling_versions = defaultdict(list)
+    group_keys = {
+        (series.name, series.submitter_id, series.project_id)
+        for series in series_page
+    }
+    name_filter = Q()
+    names = {key[0] for key in group_keys if key[0] is not None}
+    if names:
+        name_filter |= Q(name__in=names)
+    if any(key[0] is None for key in group_keys):
+        name_filter |= Q(name__isnull=True)
+
+    for row in Series.objects.filter(
+        project__in={key[2] for key in group_keys},
+        submitter__in={key[1] for key in group_keys},
+    ).filter(name_filter).values(
+        'name', 'submitter_id', 'project_id', 'version'
+    ):
+        key = (row['name'], row['submitter_id'], row['project_id'])
+        if key in group_keys:
+            sibling_versions[key].append(row['version'])
+
+    for series in series_page:
+        key = (series.name, series.submitter_id, series.project_id)
+        newer = [v for v in sibling_versions[key] if v > series.version]
+        series.superseded_by = min(newer) if newer else None
 
 
 def generic_list(
