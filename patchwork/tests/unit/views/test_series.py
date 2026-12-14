@@ -1,0 +1,62 @@
+# Patchwork - automated patch tracking system
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+from django.test import TestCase
+from django.urls import reverse
+
+from patchwork.tests.utils import create_patch
+from patchwork.tests.utils import create_person
+from patchwork.tests.utils import create_project
+from patchwork.tests.utils import create_series
+from patchwork.tests.utils import create_state
+from patchwork.tests.utils import create_user
+
+
+class SeriesListTest(TestCase):
+    def setUp(self):
+        self.project = create_project()
+        self.submitter = create_person()
+        self.actionable = create_state(action_required=True)
+        self.closed = create_state(action_required=False)
+        self.reviewer = create_user()
+
+    def _series(self, name, version):
+        return create_series(
+            project=self.project,
+            submitter=self.submitter,
+            name=name,
+            version=version,
+        )
+
+    def _url(self):
+        return reverse('series-list', args=[self.project.linkname])
+
+    def test_latest_version_hint(self):
+        old = self._series('A series', 1)
+        new = self._series('A series', 2)
+        create_patch(series=old, state=self.actionable)
+        create_patch(series=new, state=self.actionable)
+
+        response = self.client.get(self._url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '(v2 available)')
+
+    def test_default_status_and_delegate_filters_intersect(self):
+        matching = self._series('Matching', 1)
+        create_patch(series=matching, state=self.actionable)
+        create_patch(
+            series=matching, state=self.closed, delegate=self.reviewer
+        )
+
+        closed_only = self._series('Closed', 1)
+        create_patch(
+            series=closed_only, state=self.closed, delegate=self.reviewer
+        )
+
+        response = self.client.get(
+            self._url(), {'delegate': self.reviewer.username}
+        )
+
+        self.assertContains(response, 'Matching')
+        self.assertNotContains(response, 'Closed')
