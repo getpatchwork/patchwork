@@ -343,7 +343,11 @@ def generic_list(
     if not filter_settings:
         filter_settings = []
 
-    filters = Filters(request, SERIES_FILTERS if series_view else FILTERS)
+    filters = Filters(
+        request,
+        SERIES_FILTERS if series_view else FILTERS,
+        project=project if series_view else None,
+    )
     context = {
         'project': project,
         'projects': Project.objects.all(),

@@ -575,20 +575,20 @@ class SeriesStateFilter(Filter):
 
     @property
     def kwargs(self):
+        patches = Patch.objects.filter(project=self.filters.project)
+
         if self.state is not None:
             # A series has no state of its own; its status derives from the
             # patches it carries. Match when any patch is in the requested
             # state.
             return {
-                'id__in': Patch.objects.filter(state=self.state).values(
-                    'series_id'
-                )
+                'id__in': patches.filter(state=self.state).values('series_id')
             }
 
         # Default: match when any patch of the series is in a state that
         # requires action.
         return {
-            'id__in': Patch.objects.filter(
+            'id__in': patches.filter(
                 state__in=State.objects.filter(action_required=True)
                 .values('pk')
                 .query
@@ -689,23 +689,24 @@ class SeriesDelegateFilter(DelegateFilter):
     def kwargs(self):
         # A series has no delegate of its own; it is inherited from the
         # patches it carries.
+        patches = Patch.objects.filter(project=self.filters.project)
         if self.delegate is not None:
             return {
-                'id__in': Patch.objects.filter(delegate=self.delegate).values(
+                'id__in': patches.filter(delegate=self.delegate).values(
                     'series_id'
                 )
             }
 
         if self.delegate_match == self.no_delegate_str:
             return {
-                'id__in': Patch.objects.filter(delegate__isnull=True).values(
+                'id__in': patches.filter(delegate__isnull=True).values(
                     'series_id'
                 )
             }
 
         if self.delegate_match:
             return {
-                'id__in': Patch.objects.filter(
+                'id__in': patches.filter(
                     delegate__username__icontains=self.delegate_match
                 ).values('series_id')
             }
@@ -757,9 +758,9 @@ class SeriesTestsFilter(Filter):
 
         # Match when any patch of the series carries a check in the state.
         return {
-            'id__in': Check.objects.filter(state=self.check_state).values(
-                'patch__series'
-            )
+            'id__in': Check.objects.filter(
+                patch__project=self.filters.project, state=self.check_state
+            ).values('patch__series')
         }
 
     @property
@@ -807,9 +808,10 @@ SERIES_FILTERS = [
 
 
 class Filters:
-    def __init__(self, request, filter_classes=FILTERS):
+    def __init__(self, request, filter_classes=FILTERS, project=None):
         self._filters = [c(self) for c in filter_classes]
         self.values = request.GET
+        self.project = project
 
         for f in self._filters:
             f.parse(self.values)
