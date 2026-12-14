@@ -525,26 +525,37 @@ class DelegateFilter(Filter):
 class SeriesStateFilter(Filter):
     name = 'Status'
     param = 'sstate'
+    any_key = '*'
+    action_req_str = 'Action Required'
 
     def __init__(self, filters):
         super(SeriesStateFilter, self).__init__(filters)
         self.state = None
+        # The status filter is enabled by default (to hide series that do not
+        # require action), mirroring the patch list's StateFilter.
+        self.applied = True
 
     @property
     def condition(self):
         if self.state:
             return self.state.name
-        return ''
+        return self.action_req_str
 
     @property
     def key(self):
         if self.state is not None:
             return self.state.id
-        return
+        if not self.applied:
+            return self.any_key
+        return None
 
     @key.setter
     def key(self, key):
         self.state = None
+
+        if key == self.any_key:
+            self.applied = False
+            return
 
         try:
             self.state = State.objects.get(id=int(key))
@@ -554,23 +565,52 @@ class SeriesStateFilter(Filter):
         self.applied = True
 
     @property
-    def kwargs(self):
-        if self.state is None:
-            return {}
+    def url_without_me(self):
+        # Because the filter is enabled by default, disabling it actually adds
+        # a querystring param (mirroring StateFilter).
+        qs = self.filters.querystring_without_filter(self)
+        if qs != '?':
+            qs += '&'
+        return qs + '%s=%s' % (self.param, self.any_key)
 
-        # A series has no state of its own; its status derives from the
-        # patches it carries. Match when any patch is in the requested state.
+    @property
+    def kwargs(self):
+        if self.state is not None:
+            # A series has no state of its own; its status derives from the
+            # patches it carries. Match when any patch is in the requested
+            # state.
+            return {
+                'id__in': Patch.objects.filter(state=self.state).values(
+                    'series_id'
+                )
+            }
+
+        # Default: match when any patch of the series is in a state that
+        # requires action.
         return {
-            'id__in': Patch.objects.filter(state=self.state).values(
-                'series_id'
-            )
+            'id__in': Patch.objects.filter(
+                state__in=State.objects.filter(action_required=True)
+                .values('pk')
+                .query
+            ).values('series_id')
         }
 
     @property
     def form(self):
         out = '<select name="%s" class="form-control">' % self.param
 
-        out += '<option value="">any</option>'
+        selected = ''
+        if not self.applied:
+            selected = 'selected'
+        out += '<option %s value="%s">any</option>' % (selected, self.any_key)
+
+        selected = ''
+        if self.applied and self.state is None:
+            selected = 'selected'
+        out += '<option %s value="">%s</option>' % (
+            selected,
+            self.action_req_str,
+        )
 
         for state in State.objects.all():
             selected = ''
