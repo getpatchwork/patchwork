@@ -445,7 +445,7 @@ def generic_list(
             'date',
             'id',
         )
-        series_list = series_list.select_related('project')
+        series_list = series_list.select_related('project', 'submitter')
         series_list = filters.apply(series_list)
 
         if not editable_order:
