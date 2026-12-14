@@ -4,6 +4,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 from django import template
+from django.utils.html import format_html
+from django.utils.html import format_html_join
 from django.utils.safestring import mark_safe
 
 from patchwork.models import Check
@@ -73,8 +75,7 @@ def series_tags(tag_summary):
         else:
             elements.append('-')
 
-    # titles contain tag names set by project maintainers; elements contain
-    # tag abbreviations and dashes
-    return mark_safe(  # noqa: S308
-        '<span title="%s">%s</span>' % (' / '.join(titles), ' '.join(elements))
+    rendered_elements = format_html_join(' ', '{}', ((item,) for item in elements))
+    return format_html(
+        '<span title="{}">{}</span>', ' / '.join(titles), rendered_elements
     )
