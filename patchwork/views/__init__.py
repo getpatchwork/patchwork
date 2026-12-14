@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 import json
+from collections import defaultdict
 
 from django.contrib import messages
 from django.shortcuts import get_object_or_404
@@ -18,6 +19,7 @@ from patchwork.models import Patch
 from patchwork.models import Series
 from patchwork.models import Project
 from patchwork.models import Check
+from patchwork.models import PatchTag
 from patchwork.paginator import Paginator
 
 
@@ -177,6 +179,125 @@ def add_bundle_patches(request, patches, bundle):
             )
 
 
+def _attach_series_summary(series_page, project):
+    """Attach per-series aggregates to each series on a list page.
+
+    Computes the tags (AND across the series' patches), the aggregated
+    checks, the series status, the reviewer and the patch count. All
+    aggregation runs in a handful of bulk queries, so the list never issues
+    one query per series (no N+1).
+    """
+
+    series_ids = [series.id for series in series_page]
+    if not series_ids:
+        return
+
+    agg = {
+        series_id: {
+            'patches': 0,
+            'states': defaultdict(int),
+            'delegates': defaultdict(int),
+            'checks': defaultdict(int),
+            'tag_patches': defaultdict(set),
+        }
+        for series_id in series_ids
+    }
+
+    # map every patch of these series to its series, accumulating state and
+    # delegate information along the way
+    patch_series = {}
+    for patch in Patch.objects.filter(series__in=series_ids).values(
+        'id',
+        'series_id',
+        'state_id',
+        'state__name',
+        'delegate_id',
+        'delegate__username',
+    ):
+        patch_series[patch['id']] = patch['series_id']
+
+        a = agg[patch['series_id']]
+        a['patches'] += 1
+
+        if patch['state_id']:
+            a['states'][patch['state__name']] += 1
+
+        if patch['delegate_id']:
+            a['delegates'][patch['delegate__username']] += 1
+
+    # aggregate checks per series (sum of every patch's checks)
+    for check in Check.objects.filter(
+        patch__series__in=series_ids
+    ).values('patch_id', 'state'):
+        series_id = patch_series.get(check['patch_id'])
+        if series_id is not None:
+            agg[series_id]['checks'][check['state']] += 1
+
+    # track, per tag, which patches carry it (count > 0) so we can apply the
+    # AND rule: a tag only counts for the series if every patch has it
+    for patch_tag in PatchTag.objects.filter(
+        patch__series__in=series_ids
+    ).values('patch_id', 'tag_id', 'count'):
+        if patch_tag['count'] > 0:
+            series_id = patch_series.get(patch_tag['patch_id'])
+            if series_id is not None:
+                agg[series_id]['tag_patches'][patch_tag['tag_id']].add(
+                    patch_tag['patch_id']
+                )
+
+    display_tags = [tag for tag in project.tags if tag.show_column]
+
+    for series in series_page:
+        a = agg[series.id]
+
+        if a['patches'] == 0:
+            series.patch_count = 0
+            series.check_summary = {}
+            series.state_label = '-'
+            series.state_tooltip = ''
+            series.delegate_label = '-'
+            series.tag_summary = [(tag, False) for tag in display_tags]
+            continue
+
+        total = a['patches']
+        series.patch_count = total
+        series.check_summary = dict(a['checks'])
+
+        # Status: the single state shared by every patch, otherwise "In
+        # progress" with a per-state breakdown shown in the tooltip.
+        states = a['states']
+        if len(states) == 1:
+            series.state_label = next(iter(states))
+            series.state_tooltip = ''
+        else:
+            series.state_label = 'In progress'
+            lines = ['Patch Status', '']
+            for name, count in states.items():
+                noun = 'patch' if count == 1 else 'patches'
+                lines.append('%d %s in state %s' % (count, noun, name))
+            series.state_tooltip = '\n'.join(lines)
+
+        # Reviewer: the delegate shared by every patch, otherwise "partially
+        # delegated".
+        delegates = a['delegates']
+        assigned = sum(delegates.values())
+        if not delegates:
+            series.delegate_label = '-'
+        elif len(delegates) == 1 and assigned == total:
+            series.delegate_label = next(iter(delegates))
+        else:
+            series.delegate_label = 'partially delegated'
+
+        # Tags: AND across the series' patches.
+        series.tag_summary = [
+            (
+                tag,
+                total > 0 and len(a['tag_patches'].get(tag.id, ())) == total,
+            )
+            for tag in display_tags
+        ]
+
+
 def generic_list(
     request,
     project,
@@ -298,6 +419,7 @@ def generic_list(
             series_list = order.apply(series_list)
 
         paginator = Paginator(request, series_list)
+        _attach_series_summary(paginator.current_page.object_list, project)
     else:
         # Filtering
 

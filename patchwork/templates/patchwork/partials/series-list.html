@@ -2,6 +2,7 @@
 {% load listurl %}
 {% load patch %}
 {% load project %}
+{% load series %}
 {% load static %}
 
 {% include "patchwork/partials/pagination.html" %}
@@ -68,48 +69,82 @@ $(document).ready(function() {
 {% endif %}
 
         <th>
+{% if not order.editable %}
+{% if order.name == "name" %}
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
+            <span class="glyphicon glyphicon-chevron-{{ order.updown }}"></span>
+          </a>
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
+            Series
+          </a>
+{% else %}
+          <a class="col-inactive" href="{% listurl order="name" %}">Series</a>
+{% endif %}
+{% else %}
+          <span class="col-inactive">Series</span>
+{% endif %}
+        </th>
+
+        <th>
+          {% project_tags %}
+        </th>
+
+        <th>
+          <span title="Success / Warning / Fail">S/W/F</span>
+        </th>
+
+        <th>
+          Status
+        </th>
+
+        <th>
           Version
         </th>
 
         <th>
-          <span class="colinactive">Series</span>
+          Patches
         </th>
 
         <th>
-{% if order.name == "date" %}
-          <a class="colactive" href="{% listurl order=order.reversed_name %}">
+{% if not order.editable %}
+{% if order.name == "submitter" %}
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
             <span class="glyphicon glyphicon-chevron-{{ order.updown }}"></span>
           </a>
-          <a class="colactive" href="{% listurl order=order.reversed_name %}">
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
+            Submitter
+          </a>
+{% else %}
+          <a class="col-inactive" href="{% listurl order="submitter" %}">
+            Submitter
+          </a>
+{% endif %}
+{% else %}
+          <span class="col-inactive">Submitter</span>
+{% endif %}
+        </th>
+
+        <th>
+          Reviewer
+        </th>
+
+        <th>
+{% if not order.editable %}
+{% if order.name == "date" %}
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
+            <span class="glyphicon glyphicon-chevron-{{ order.updown }}"></span>
+          </a>
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
             Date
           </a>
 {% else %}
-{% if not order.editable %}
-          <a class="colinactive" href="{% listurl order="date" %}">Date</a>
-{% else %}
-          <span class="colinactive">Date</span>
+          <a class="col-inactive" href="{% listurl order="date" %}">Date</a>
 {% endif %}
+{% else %}
+          <span class="col-inactive">Date</span>
 {% endif %}
         </th>
 
-        <th>
-{% if order.name == "submitter" %}
-          <a class="colactive" href="{% listurl order=order.reversed_name %}">
-            <span class="glyphicon glyphicon-chevron-{{ order.updown }}"></span>
-          </a>
-          <a class="colactive" href="{% listurl order=order.reversed_name %}">
-            Submitter
-          </a>
-{% else %}
-{% if not order.editable %}
-          <a class="colinactive" href="{% listurl order="submitter" %}">
-            Submitter
-          </a>
-{% else %}
-          <span class="colinactive">Submitter</span>
-{% endif %}
-{% endif %}
-        </th>
       </tr>
     </thead>
 
@@ -129,19 +164,22 @@ $(document).ready(function() {
         </td>
 {% endif %}
         <td>
-          {{ series.version|default:"-"}}
-        </td>
-        <td>
           <a href="../list/?series={{series.id}}">
             {{ series.name|default:"[no subject]"|truncatechars:100 }}
           </a>
         </td>
-        <td class="text-nowrap">{{ series.date|date:"Y-m-d" }}</td>
+        <td>{{ series.tag_summary|series_tags }}</td>
+        <td>{{ series.check_summary|series_checks }}</td>
+        <td{% if series.state_tooltip %} title="{{ series.state_tooltip }}"{% endif %}>{{ series.state_label }}</td>
+        <td>{{ series.version|default:"-" }}</td>
+        <td>{{ series.patch_count }}</td>
         <td>{{ series.submitter|personify:project }}</td>
+        <td>{{ series.delegate_label }}</td>
+        <td class="text-nowrap">{{ series.date|date:"Y-m-d" }}</td>
       </tr>
 {% empty %}
       <tr>
-        <td colspan="8">No series to display</td>
+        <td colspan="11">No series to display</td>
       </tr>
 {% endfor %}
     </tbody>
