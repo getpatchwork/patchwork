@@ -10,7 +10,7 @@ from django.contrib import messages
 from django.shortcuts import get_object_or_404
 from django.db.models import Prefetch
 
-from patchwork.filters import Filters
+from patchwork.filters import FILTERS, Filters, SERIES_FILTERS
 from patchwork.forms import CreateBundleForm
 from patchwork.forms import MultiplePatchForm
 from patchwork.models import Bundle
@@ -311,7 +311,7 @@ def generic_list(
     if not filter_settings:
         filter_settings = []
 
-    filters = Filters(request)
+    filters = Filters(request, SERIES_FILTERS if series_view else FILTERS)
     context = {
         'project': project,
         'projects': Project.objects.all(),
@@ -414,6 +414,7 @@ def generic_list(
             'id',
         )
         series_list = series_list.select_related('project')
+        series_list = filters.apply(series_list)
 
         if not editable_order:
             series_list = order.apply(series_list)

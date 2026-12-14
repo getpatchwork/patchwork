@@ -4,12 +4,15 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 import collections
+import datetime
 from urllib.parse import quote
 
 from django.contrib.auth.models import User
 from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
+from patchwork.models import Check
+from patchwork.models import Patch
 from patchwork.models import Person
 from patchwork.models import Series
 from patchwork.models import State
@@ -519,6 +522,228 @@ class DelegateFilter(Filter):
             self.forced = True
 
 
+class SeriesStateFilter(Filter):
+    name = 'Status'
+    param = 'sstate'
+
+    def __init__(self, filters):
+        super(SeriesStateFilter, self).__init__(filters)
+        self.state = None
+
+    @property
+    def condition(self):
+        if self.state:
+            return self.state.name
+        return ''
+
+    @property
+    def key(self):
+        if self.state is not None:
+            return self.state.id
+        return
+
+    @key.setter
+    def key(self, key):
+        self.state = None
+
+        try:
+            self.state = State.objects.get(id=int(key))
+        except (ValueError, State.DoesNotExist):
+            return
+
+        self.applied = True
+
+    @property
+    def kwargs(self):
+        if self.state is None:
+            return {}
+
+        # A series has no state of its own; its status derives from the
+        # patches it carries. Match when any patch is in the requested state.
+        return {
+            'id__in': Patch.objects.filter(state=self.state).values(
+                'series_id'
+            )
+        }
+
+    @property
+    def form(self):
+        out = '<select name="%s" class="form-control">' % self.param
+
+        out += '<option value="">any</option>'
+
+        for state in State.objects.all():
+            selected = ''
+            if self.state == state:
+                selected = ' selected="true"'
+
+            out += '<option value="%d"%s>%s</option>' % (
+                state.id,
+                selected,
+                escape(state.name),
+            )
+
+        out += '</select>'
+        # state.id is an integer; state.name is escaped above.
+        return mark_safe(out)  # noqa: S308
+
+
+class SeriesDateFilter(Filter):
+    name = 'Date'
+    param = 'sdate'
+
+    def __init__(self, filters):
+        super(SeriesDateFilter, self).__init__(filters)
+        self.date = None
+
+    @property
+    def condition(self):
+        if self.date:
+            return self.date.isoformat()
+        return ''
+
+    @property
+    def key(self):
+        if self.date:
+            return self.date.isoformat()
+        return
+
+    @key.setter
+    def key(self, key):
+        self.date = None
+
+        key = key.strip()
+        if not key:
+            return
+
+        try:
+            self.date = datetime.date.fromisoformat(key)
+        except ValueError:
+            return
+
+        self.applied = True
+
+    @property
+    def kwargs(self):
+        if self.date is None:
+            return {}
+
+        return {'date__gte': self.date}
+
+    @property
+    def form(self):
+        value = self.key or ''
+        # self.param is a hardcoded class attribute; value is an ISO date (or
+        # empty string) produced by key above.
+        return mark_safe(  # noqa: S308
+            '<input type="date" name="%s" class="form-control" value="%s"'
+            ' title="Series submitted on or after this date">'
+            % (self.param, escape(value))
+        )
+
+
+class SeriesDelegateFilter(DelegateFilter):
+    name = 'Reviewer'
+
+    @property
+    def kwargs(self):
+        # A series has no delegate of its own; it is inherited from the
+        # patches it carries.
+        if self.delegate is not None:
+            return {
+                'id__in': Patch.objects.filter(delegate=self.delegate).values(
+                    'series_id'
+                )
+            }
+
+        if self.delegate_match == self.no_delegate_str:
+            return {
+                'id__in': Patch.objects.filter(delegate__isnull=True).values(
+                    'series_id'
+                )
+            }
+
+        if self.delegate_match:
+            return {
+                'id__in': Patch.objects.filter(
+                    delegate__username__icontains=self.delegate_match
+                ).values('series_id')
+            }
+
+        return {}
+
+
+class SeriesTestsFilter(Filter):
+    name = 'Tests'
+    param = 'stests'
+
+    #: querystring value -> Check.state, as offered in the filter form
+    check_states = (
+        ('success', Check.STATE_SUCCESS),
+        ('warning', Check.STATE_WARNING),
+        ('fail', Check.STATE_FAIL),
+    )
+
+    def __init__(self, filters):
+        super(SeriesTestsFilter, self).__init__(filters)
+        self.check_state = None
+
+    @property
+    def condition(self):
+        if self.check_state is None:
+            return ''
+        return {state: value for value, state in self.check_states}[
+            self.check_state
+        ]
+
+    @property
+    def key(self):
+        return self.check_state
+
+    @key.setter
+    def key(self, key):
+        self.check_state = None
+
+        for value, state in self.check_states:
+            if key == value:
+                self.check_state = state
+                self.applied = True
+                return
+
+    @property
+    def kwargs(self):
+        if self.check_state is None:
+            return {}
+
+        # Match when any patch of the series carries a check in the state.
+        return {
+            'id__in': Check.objects.filter(state=self.check_state).values(
+                'patch__series'
+            )
+        }
+
+    @property
+    def form(self):
+        out = '<select name="%s" class="form-control">' % self.param
+
+        out += '<option value="">any</option>'
+
+        for value, state in self.check_states:
+            selected = ''
+            if self.check_state == state:
+                selected = ' selected="true"'
+
+            out += '<option value="%s"%s>%s</option>' % (
+                value,
+                selected,
+                value,
+            )
+
+        out += '</select>'
+        # value is a hardcoded class attribute.
+        return mark_safe(out)  # noqa: S308
+
+
 FILTERS = [
     SeriesFilter,
     SubmitterFilter,
@@ -528,10 +753,22 @@ FILTERS = [
     DelegateFilter,
 ]
 
+#: Filters used by the series list view. A series has no state/delegate of
+#: its own, so those filters aggregate over the series' patches via
+#: subqueries instead of filtering the series rows directly.
+SERIES_FILTERS = [
+    SeriesStateFilter,
+    SeriesDateFilter,
+    SubmitterFilter,
+    SeriesDelegateFilter,
+    SeriesTestsFilter,
+    SearchFilter,
+]
+
 
 class Filters:
-    def __init__(self, request):
-        self._filters = [c(self) for c in FILTERS]
+    def __init__(self, request, filter_classes=FILTERS):
+        self._filters = [c(self) for c in filter_classes]
         self.values = request.GET
 
         for f in self._filters:
