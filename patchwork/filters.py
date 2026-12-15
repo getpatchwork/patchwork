@@ -752,7 +752,7 @@ class SeriesDateFilter(Filter):
 
 
 class SeriesDelegateFilter(DelegateFilter):
-    name = 'Reviewer'
+    name = 'Delegate'
 
     @property
     def kwargs(self):
