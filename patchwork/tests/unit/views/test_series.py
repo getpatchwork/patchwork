@@ -52,6 +52,48 @@ class SeriesListTest(TestCase):
 
         self.assertEqual(response.context['page'].paginator.count, 1)
 
+    def test_archive_filter_matches_patch_list_default(self):
+        active = self._series('Active', 1)
+        create_patch(series=active, state=self.actionable, archived=False)
+
+        archived = self._series('SERIES_ONLY_ARCHIVED', 1)
+        create_patch(series=archived, state=self.actionable, archived=True)
+
+        response = self.client.get(self._url())
+
+        self.assertContains(response, 'Active')
+        self.assertNotContains(response, 'SERIES_ONLY_ARCHIVED')
+        self.assertEqual(response.context['page'].paginator.count, 1)
+
+    def test_archive_filter_choices(self):
+        active = self._series('Active', 1)
+        create_patch(series=active, state=self.actionable, archived=False)
+
+        archived = self._series('SERIES_ONLY_ARCHIVED', 1)
+        create_patch(series=archived, state=self.actionable, archived=True)
+
+        response = self.client.get(self._url(), {'archive': 'true'})
+
+        self.assertContains(response, 'SERIES_ONLY_ARCHIVED')
+        self.assertNotContains(response, 'Active')
+        self.assertEqual(response.context['page'].paginator.count, 1)
+
+        response = self.client.get(self._url(), {'archive': 'both'})
+
+        self.assertContains(response, 'SERIES_ONLY_ARCHIVED')
+        self.assertContains(response, 'Active')
+        self.assertEqual(response.context['page'].paginator.count, 2)
+
+    def test_default_status_and_archive_match_the_same_patch(self):
+        series = self._series('Mixed status and archive', 1)
+        create_patch(series=series, state=self.actionable, archived=True)
+        create_patch(series=series, state=self.closed, archived=False)
+
+        response = self.client.get(self._url())
+
+        self.assertNotContains(response, 'Mixed status and archive')
+        self.assertEqual(response.context['page'].paginator.count, 0)
+
     def test_default_status_and_delegate_filters_intersect(self):
         matching = self._series('Matching', 1)
         create_patch(series=matching, state=self.actionable)

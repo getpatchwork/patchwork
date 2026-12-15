@@ -578,6 +578,17 @@ class SeriesStateFilter(Filter):
     def kwargs(self):
         patches = Patch.objects.filter(project=self.filters.project)
 
+        archive_filter = next(
+            (
+                f
+                for f in self.filters.available_filters
+                if isinstance(f, SeriesArchiveFilter)
+            ),
+            None,
+        )
+        if archive_filter and archive_filter.archive_state is not None:
+            patches = patches.filter(archived=archive_filter.archive_state)
+
         if self.state is not None:
             # A series has no state of its own; its status derives from the
             # patches it carries. Match when any patch is in the requested
@@ -695,6 +706,61 @@ class SeriesStateFilter(Filter):
         out += '</select>'
         # state.id is an integer; state.name is escaped above.
         return mark_safe(out)  # noqa: S308
+
+
+class SeriesArchiveFilter(ArchiveFilter):
+    @property
+    def kwargs(self):
+        status_filter = next(
+            (
+                f
+                for f in self.filters.available_filters
+                if isinstance(f, SeriesStateFilter)
+            ),
+            None,
+        )
+        if status_filter and status_filter.applied:
+            return {}
+
+        if self.archive_state is None:
+            return {}
+
+        patches = Patch.objects.filter(
+            project=self.filters.project,
+            archived=self.archive_state,
+            series__isnull=False,
+        )
+        return {'id__in': patches.values('series_id')}
+
+    def apply_ordered(self, queryset):
+        if self.archive_state is None:
+            return queryset
+
+        patches = Patch.objects.filter(
+            project=self.filters.project,
+            archived=self.archive_state,
+            series__isnull=False,
+        ).order_by()
+
+        status_filter = next(
+            (
+                f
+                for f in self.filters.available_filters
+                if isinstance(f, SeriesStateFilter)
+            ),
+            None,
+        )
+        if status_filter and status_filter.applied:
+            if status_filter.state is not None:
+                patches = patches.filter(state=status_filter.state)
+            else:
+                patches = patches.filter(
+                    state__in=State.objects.filter(
+                        action_required=True
+                    ).values('pk')
+                )
+
+        return queryset.filter(id__in=patches.values('series_id'))
 
 
 class SeriesDateFilter(Filter):
@@ -868,6 +934,7 @@ FILTERS = [
 #: subqueries instead of filtering the series rows directly.
 SERIES_FILTERS = [
     SeriesStateFilter,
+    SeriesArchiveFilter,
     SeriesDateFilter,
     SubmitterFilter,
     SeriesDelegateFilter,
