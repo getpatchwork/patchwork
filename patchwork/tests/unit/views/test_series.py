@@ -112,3 +112,20 @@ class SeriesListTest(TestCase):
 
         self.assertContains(response, 'Matching')
         self.assertNotContains(response, 'Closed')
+
+    def test_delegate_filter_can_match_an_archived_patch(self):
+        series = self._series('Delegate on archived patch', 1)
+        create_patch(series=series, state=self.actionable, archived=False)
+        create_patch(
+            series=series,
+            state=self.closed,
+            archived=True,
+            delegate=self.reviewer,
+        )
+
+        response = self.client.get(
+            self._url(), {'delegate': self.reviewer.username}
+        )
+
+        self.assertContains(response, 'Delegate on archived patch')
+        self.assertEqual(response.context['page'].paginator.count, 1)

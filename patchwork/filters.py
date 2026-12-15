@@ -574,9 +574,10 @@ class SeriesStateFilter(Filter):
             qs += '&'
         return qs + '%s=%s' % (self.param, self.any_key)
 
-    @property
-    def kwargs(self):
-        patches = Patch.objects.filter(project=self.filters.project)
+    def matching_patches(self):
+        patches = Patch.objects.filter(
+            project=self.filters.project, series__isnull=False
+        ).order_by()
 
         archive_filter = next(
             (
@@ -590,24 +591,65 @@ class SeriesStateFilter(Filter):
             patches = patches.filter(archived=archive_filter.archive_state)
 
         if self.state is not None:
-            # A series has no state of its own; its status derives from the
-            # patches it carries. Match when any patch is in the requested
-            # state.
-            return {
-                'id__in': patches.filter(state=self.state).values('series_id')
-            }
+            return patches.filter(state=self.state)
 
-        # Default: match when any patch of the series is in a state that
-        # requires action.
-        return {
-            'id__in': patches.filter(
-                state__in=State.objects.filter(action_required=True)
-                .values('pk')
-                .query
-            ).values('series_id')
-        }
+        return patches.filter(
+            state__in=State.objects.filter(action_required=True).values('pk')
+        )
+
+    @property
+    def kwargs(self):
+        patches = self.matching_patches()
+        return {'id__in': patches.values('series_id')}
 
     def apply_ordered(self, queryset):
+        active_other_filters = [
+            f
+            for f in self.filters.available_filters
+            if f is not self and f.applied
+        ]
+        archive_filter = next(
+            (
+                f
+                for f in active_other_filters
+                if isinstance(f, SeriesArchiveFilter)
+            ),
+            None,
+        )
+        if (
+            archive_filter is not None
+            and archive_filter.archive_state is not None
+            and all(
+                isinstance(
+                    f,
+                    (
+                        SeriesArchiveFilter,
+                        SeriesDateFilter,
+                        SearchFilter,
+                        SubmitterFilter,
+                        SeriesDelegateFilter,
+                    ),
+                )
+                for f in active_other_filters
+            )
+        ):
+            matching_series = queryset.filter(
+                patch__project=self.filters.project,
+                patch__archived=archive_filter.archive_state,
+                patch__series__isnull=False,
+            )
+            if self.state is not None:
+                matching_series = matching_series.filter(
+                    patch__state=self.state
+                )
+            else:
+                matching_series = matching_series.filter(
+                    patch__state_id__in=State.objects.filter(
+                        action_required=True
+                    ).values('pk')
+                )
+            return matching_series.distinct()
+
         if any(
             f.applied and isinstance(f, (SubmitterFilter, SearchFilter))
             for f in self.filters.available_filters
@@ -615,32 +657,67 @@ class SeriesStateFilter(Filter):
         ):
             return queryset.filter(**self.kwargs)
 
-        patches = Patch.objects.filter(
-            project=self.filters.project, series_id=OuterRef('pk')
-        ).order_by()
-
-        if self.state is not None:
-            patches = patches.filter(state=self.state)
-        else:
-            patches = patches.filter(
-                state__in=State.objects.filter(action_required=True).values(
-                    'pk'
+        archive_filter = next(
+            (
+                f
+                for f in self.filters.available_filters
+                if isinstance(f, SeriesArchiveFilter)
+            ),
+            None,
+        )
+        if not archive_filter or archive_filter.archive_state is None:
+            patches = Patch.objects.filter(
+                project=self.filters.project, series_id=OuterRef('pk')
+            ).order_by()
+            if self.state is not None:
+                patches = patches.filter(state=self.state)
+            else:
+                patches = patches.filter(
+                    state__in=State.objects.filter(
+                        action_required=True
+                    ).values('pk')
                 )
-            )
+            return queryset.annotate(
+                _series_has_matching_patch=Subquery(
+                    patches.values('series_id')[:1]
+                )
+            ).filter(_series_has_matching_patch__isnull=False)
 
-        return queryset.annotate(
-            _series_has_matching_patch=Subquery(
-                patches.values('series_id')[:1]
-            )
-        ).filter(_series_has_matching_patch__isnull=False)
+        return queryset.filter(
+            id__in=self.matching_patches().values('series_id').distinct()
+        )
 
     def matching_series_count(self, active_filters):
         other_filters = [f for f in active_filters if f is not self]
+        archive_filters = [
+            f for f in other_filters if isinstance(f, SeriesArchiveFilter)
+        ]
+        if archive_filters and (
+            len(archive_filters) != 1
+            or archive_filters[0].archive_state is None
+        ):
+            return None
+        other_filters = [
+            f for f in other_filters if not isinstance(f, SeriesArchiveFilter)
+        ]
         if not all(
-            isinstance(f, (SeriesDateFilter, SearchFilter))
+            isinstance(
+                f,
+                (
+                    SeriesDateFilter,
+                    SearchFilter,
+                    SubmitterFilter,
+                    SeriesDelegateFilter,
+                ),
+            )
             for f in other_filters
         ):
             return None
+
+        if any(isinstance(f, SeriesDelegateFilter) for f in other_filters):
+            series = Series.objects.filter(project=self.filters.project)
+            series = self.filters.apply(series, combine=True, for_page=True)
+            return series.order_by().values('pk').distinct().count()
 
         has_search = any(isinstance(f, SearchFilter) for f in other_filters)
         has_date = any(isinstance(f, SeriesDateFilter) for f in other_filters)
@@ -648,12 +725,15 @@ class SeriesStateFilter(Filter):
             other_filters
             and not has_search
             and not (has_date and connection.vendor == 'mysql')
+            and not archive_filters
         ):
             return None
 
         patches = Patch.objects.filter(
             project=self.filters.project, series__isnull=False
         ).order_by()
+        if archive_filters:
+            patches = patches.filter(archived=archive_filters[0].archive_state)
 
         if self.state is not None:
             patches = patches.filter(state=self.state)
@@ -672,6 +752,13 @@ class SeriesStateFilter(Filter):
             elif isinstance(filter_, SearchFilter):
                 patches = patches.filter(
                     series__name__icontains=filter_.search
+                )
+            elif isinstance(filter_, SubmitterFilter):
+                patches = patches.filter(
+                    **{
+                        f'series__{key}': value
+                        for key, value in filter_.kwargs.items()
+                    }
                 )
 
         return patches.values('series_id').distinct().count()
@@ -734,6 +821,17 @@ class SeriesArchiveFilter(ArchiveFilter):
         return {'id__in': patches.values('series_id')}
 
     def apply_ordered(self, queryset):
+        status_filter = next(
+            (
+                f
+                for f in self.filters.available_filters
+                if isinstance(f, SeriesStateFilter)
+            ),
+            None,
+        )
+        if status_filter and status_filter.applied:
+            return queryset
+
         if self.archive_state is None:
             return queryset
 
