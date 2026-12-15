@@ -42,6 +42,16 @@ class SeriesListTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, '(v2 available)')
 
+    def test_default_count_is_distinct_series(self):
+        series = self._series('With multiple patches', 1)
+        create_patch(series=series, state=self.actionable)
+        create_patch(series=series, state=self.actionable)
+        self._series('No actionable patches', 1)
+
+        response = self.client.get(self._url())
+
+        self.assertEqual(response.context['page'].paginator.count, 1)
+
     def test_default_status_and_delegate_filters_intersect(self):
         matching = self._series('Matching', 1)
         create_patch(series=matching, state=self.actionable)

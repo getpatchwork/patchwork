@@ -763,6 +763,10 @@ class Patch(SubmissionMixin):
                 fields=['project', 'date', 'id'], name='patch_project_date_idx'
             ),
             models.Index(
+                fields=['project', 'state', 'series'],
+                name='patch_proj_state_series_idx',
+            ),
+            models.Index(
                 fields=['project', 'submitter', 'id'],
                 name='patch_project_submitter_idx',
             ),

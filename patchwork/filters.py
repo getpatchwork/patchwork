@@ -8,7 +8,9 @@ import datetime
 from urllib.parse import quote
 
 from django.contrib.auth.models import User
-from django.db.models import Q
+from django.db import connection
+from django.db.models import OuterRef
+from django.db.models import Subquery
 from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
@@ -532,8 +534,6 @@ class SeriesStateFilter(Filter):
     def __init__(self, filters):
         super(SeriesStateFilter, self).__init__(filters)
         self.state = None
-        # The status filter is enabled by default (to hide series that do not
-        # require action), mirroring the patch list's StateFilter.
         self.applied = True
 
     @property
@@ -595,6 +595,74 @@ class SeriesStateFilter(Filter):
                 .query
             ).values('series_id')
         }
+
+    def apply_ordered(self, queryset):
+        if any(
+            f.applied
+            and isinstance(f, (SubmitterFilter, SearchFilter))
+            for f in self.filters.available_filters
+            if f is not self
+        ):
+            return queryset.filter(**self.kwargs)
+
+        patches = Patch.objects.filter(
+            project=self.filters.project, series_id=OuterRef('pk')
+        ).order_by()
+
+        if self.state is not None:
+            patches = patches.filter(state=self.state)
+        else:
+            patches = patches.filter(
+                state__in=State.objects.filter(action_required=True).values(
+                    'pk'
+                )
+            )
+
+        return queryset.annotate(
+            _series_has_matching_patch=Subquery(
+                patches.values('series_id')[:1]
+            )
+        ).filter(_series_has_matching_patch__isnull=False)
+
+    def matching_series_count(self, active_filters):
+        other_filters = [f for f in active_filters if f is not self]
+        if not all(
+            isinstance(f, (SeriesDateFilter, SearchFilter))
+            for f in other_filters
+        ):
+            return None
+
+        has_search = any(isinstance(f, SearchFilter) for f in other_filters)
+        has_date = any(isinstance(f, SeriesDateFilter) for f in other_filters)
+        if other_filters and not has_search and not (
+            has_date and connection.vendor == 'mysql'
+        ):
+            return None
+
+        patches = Patch.objects.filter(
+            project=self.filters.project, series__isnull=False
+        ).order_by()
+
+        if self.state is not None:
+            patches = patches.filter(state=self.state)
+        else:
+            patches = patches.filter(
+                state_id__in=list(
+                    State.objects.filter(action_required=True).values_list(
+                        'pk', flat=True
+                    )
+                )
+            )
+
+        for filter_ in other_filters:
+            if isinstance(filter_, SeriesDateFilter):
+                patches = patches.filter(series__date__gte=filter_.date)
+            elif isinstance(filter_, SearchFilter):
+                patches = patches.filter(
+                    series__name__icontains=filter_.search
+                )
+
+        return patches.values('series_id').distinct().count()
 
     @property
     def form(self):
@@ -833,13 +901,16 @@ class Filters:
     def available_filters(self):
         return self._filters
 
-    def apply(self, queryset, combine=False):
+    def apply(self, queryset, combine=False, for_page=False):
         if combine:
-            condition = Q()
             for f in self._filters:
                 if f.applied:
-                    condition &= Q(**f.kwargs)
-            return queryset.filter(condition)
+                    apply_ordered = getattr(f, 'apply_ordered', None)
+                    if for_page and apply_ordered is not None:
+                        queryset = apply_ordered(queryset)
+                    else:
+                        queryset = queryset.filter(**f.kwargs)
+            return queryset
 
         kwargs = collections.OrderedDict()
         for f in self._filters:

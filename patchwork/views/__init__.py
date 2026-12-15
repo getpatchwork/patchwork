@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404
 from django.db.models import Prefetch, Q
 
 from patchwork.filters import FILTERS, Filters, SERIES_FILTERS
+from patchwork.filters import SeriesStateFilter
 from patchwork.forms import CreateBundleForm
 from patchwork.forms import MultiplePatchForm
 from patchwork.models import Bundle
@@ -450,12 +451,32 @@ def generic_list(
             'id',
         )
         series_list = series_list.select_related('project', 'submitter')
-        series_list = filters.apply(series_list, combine=True)
+        count_series = filters.apply(series_list, combine=True)
+        series_list = filters.apply(
+            series_list, combine=True, for_page=True
+        )
+
+        active_filters = [
+            f for f in filters.available_filters if f.applied
+        ]
+        state_filter = next(
+            (
+                f
+                for f in filters.available_filters
+                if isinstance(f, SeriesStateFilter)
+            ),
+            None,
+        )
+        series_count = None
+        if state_filter is not None and state_filter.applied:
+            series_count = state_filter.matching_series_count(active_filters)
 
         if not editable_order:
             series_list = order.apply(series_list)
 
-        paginator = Paginator(request, series_list)
+        if series_count is None:
+            series_count = count_series.count()
+        paginator = Paginator(request, series_list, count=series_count)
         _attach_series_summary(paginator.current_page.object_list, project)
     else:
         # Filtering
