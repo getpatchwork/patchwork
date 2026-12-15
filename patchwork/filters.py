@@ -609,8 +609,7 @@ class SeriesStateFilter(Filter):
 
     def apply_ordered(self, queryset):
         if any(
-            f.applied
-            and isinstance(f, (SubmitterFilter, SearchFilter))
+            f.applied and isinstance(f, (SubmitterFilter, SearchFilter))
             for f in self.filters.available_filters
             if f is not self
         ):
@@ -645,8 +644,10 @@ class SeriesStateFilter(Filter):
 
         has_search = any(isinstance(f, SearchFilter) for f in other_filters)
         has_date = any(isinstance(f, SeriesDateFilter) for f in other_filters)
-        if other_filters and not has_search and not (
-            has_date and connection.vendor == 'mysql'
+        if (
+            other_filters
+            and not has_search
+            and not (has_date and connection.vendor == 'mysql')
         ):
             return None
 

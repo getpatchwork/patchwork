@@ -227,9 +227,9 @@ def _attach_series_summary(series_page, project):
             a['delegates'][patch['delegate__username']] += 1
 
     # aggregate checks per series (sum of every patch's checks)
-    for check in Check.objects.filter(
-        patch__series__in=series_ids
-    ).values('patch_id', 'state'):
+    for check in Check.objects.filter(patch__series__in=series_ids).values(
+        'patch_id', 'state'
+    ):
         series_id = patch_series.get(check['patch_id'])
         if series_id is not None:
             agg[series_id]['checks'][check['state']] += 1
@@ -315,11 +315,13 @@ def _attach_series_summary(series_page, project):
     if any(key[0] is None for key in group_keys):
         name_filter |= Q(name__isnull=True)
 
-    for row in Series.objects.filter(
-        project__in={key[2] for key in group_keys},
-        submitter__in={key[1] for key in group_keys},
-    ).filter(name_filter).values(
-        'name', 'submitter_id', 'project_id', 'version'
+    for row in (
+        Series.objects.filter(
+            project__in={key[2] for key in group_keys},
+            submitter__in={key[1] for key in group_keys},
+        )
+        .filter(name_filter)
+        .values('name', 'submitter_id', 'project_id', 'version')
     ):
         key = (row['name'], row['submitter_id'], row['project_id'])
         if key in group_keys:
@@ -339,7 +341,7 @@ def generic_list(
     filter_settings=None,
     patches=None,
     editable_order=False,
-    series_view=False
+    series_view=False,
 ):
     if not filter_settings:
         filter_settings = []
@@ -452,13 +454,9 @@ def generic_list(
         )
         series_list = series_list.select_related('project', 'submitter')
         count_series = filters.apply(series_list, combine=True)
-        series_list = filters.apply(
-            series_list, combine=True, for_page=True
-        )
+        series_list = filters.apply(series_list, combine=True, for_page=True)
 
-        active_filters = [
-            f for f in filters.available_filters if f.applied
-        ]
+        active_filters = [f for f in filters.available_filters if f.applied]
         state_filter = next(
             (
                 f

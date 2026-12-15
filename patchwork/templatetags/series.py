@@ -75,7 +75,9 @@ def series_tags(tag_summary):
         else:
             elements.append('-')
 
-    rendered_elements = format_html_join(' ', '{}', ((item,) for item in elements))
+    rendered_elements = format_html_join(
+        ' ', '{}', ((item,) for item in elements)
+    )
     return format_html(
         '<span title="{}">{}</span>', ' / '.join(titles), rendered_elements
     )
