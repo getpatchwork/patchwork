@@ -162,6 +162,19 @@ table.pw-list > thead {
     background-color: white;
 }
 
+/* series-list: "(vN available)" marker — a chip linking to the newer
+   version of a superseded series */
+a.series_superseded {
+    background-color: var(--warning-color);
+    border-radius: 3px;
+    color: #333;
+    padding: 1px 6px;
+}
+
+a.series_superseded:hover {
+    background-color: #ec971f;
+}
+
 a.col-inactive, a.col-active {
     color: black;
     text-decoration: none;
