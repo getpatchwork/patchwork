@@ -1,0 +1,188 @@
+{% load person %}
+{% load listurl %}
+{% load patch %}
+{% load project %}
+{% load series %}
+{% load static %}
+
+{% include "patchwork/partials/pagination.html" %}
+
+{% if order.editable %}
+<table class="patch-list">
+  <tr>
+    <td class="patch-list-reorder">
+      <form method="post" id="reorder-form">
+        {% csrf_token %}
+        <input type="hidden" name="form" value="reorder-form"/>
+        <input type="hidden" name="order_start" value="0"/>
+        <span id="reorder-help"></span>
+        <input id="reorder-cancel" type="button" value="Cancel" onClick="order_cancel_click(this)"/>
+        <input id="reorder-change" type="button" value="Change order" onClick="order_button_click(this)"/>
+      </form>
+    </td>
+  </tr>
+</table>
+{% endif %}
+
+{% if page.paginator.long_page and user.is_authenticated %}
+<div class="floaty">
+  <a title="jump to form" href="#series-list-form">
+    <span style="font-size: 120%">&#9662;</span>
+  </a>
+</div>
+{% endif %}
+
+<script type="text/javascript">
+$(document).ready(function() {
+    $('#series-list').stickyTableHeaders();
+
+    $('#series-list').checkboxes('range', true);
+
+    $('#check-all').change(function(e) {
+        if(this.checked) {
+            $('#series-list > tbody').checkboxes('check');
+        } else {
+            $('#series-list > tbody').checkboxes('uncheck');
+        }
+        e.preventDefault();
+    });
+});
+</script>
+
+<form method="post" id="series-list-form">
+  {% csrf_token %}
+  <input type="hidden" name="form" value="series-list-form"/>
+  <input type="hidden" name="project" value="{{project.id}}"/>
+  <table id="series-list" class="table table-hover table-extra-condensed table-striped pw-list" data-toggle="checkboxes" data-range="true">
+    <thead>
+      <tr>
+{% if user.is_authenticated %}
+        <th style="text-align: center;">
+         <input type="checkbox" id="check-all"/>
+        </th>
+{% endif %}
+
+{% if user.is_authenticated and user.profile.show_ids %}
+        <th>
+          ID
+        </th>
+{% endif %}
+
+        <th>
+{% if not order.editable %}
+{% if order.name == "name" %}
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
+            <span class="glyphicon glyphicon-chevron-{{ order.updown }}"></span>
+          </a>
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
+            Series
+          </a>
+{% else %}
+          <a class="col-inactive" href="{% listurl order="name" %}">Series</a>
+{% endif %}
+{% else %}
+          <span class="col-inactive">Series</span>
+{% endif %}
+        </th>
+
+        <th>
+          {% project_tags %}
+        </th>
+
+        <th>
+          <span title="Success / Warning / Fail">S/W/F</span>
+        </th>
+
+        <th>
+          Status
+        </th>
+
+        <th>
+          Patches
+        </th>
+
+        <th>
+{% if not order.editable %}
+{% if order.name == "submitter" %}
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
+            <span class="glyphicon glyphicon-chevron-{{ order.updown }}"></span>
+          </a>
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
+            Submitter
+          </a>
+{% else %}
+          <a class="col-inactive" href="{% listurl order="submitter" %}">
+            Submitter
+          </a>
+{% endif %}
+{% else %}
+          <span class="col-inactive">Submitter</span>
+{% endif %}
+        </th>
+
+        <th>
+          Delegate
+        </th>
+
+        <th>
+{% if not order.editable %}
+{% if order.name == "date" %}
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
+            <span class="glyphicon glyphicon-chevron-{{ order.updown }}"></span>
+          </a>
+          <a class="col-active" href="{% listurl order=order.reversed_name %}">
+            Date
+          </a>
+{% else %}
+          <a class="col-inactive" href="{% listurl order="date" %}">Date</a>
+{% endif %}
+{% else %}
+          <span class="col-inactive">Date</span>
+{% endif %}
+        </th>
+
+      </tr>
+    </thead>
+
+    <tbody>
+{% for series in page.object_list %}
+      <tr id="series-row:{{series.id}}">
+{% if user.is_authenticated %}
+        <td style="text-align: center;">
+          <input type="checkbox" name="series_id:{{series.id}}"/>
+        </td>
+{% endif %}
+{% if user.is_authenticated and user.profile.show_ids %}
+        <td>
+          <button type="button" class="btn btn-xs btn-copy" data-clipboard-text="{{ series.id }}" title="Copy to Clipboard">
+            {{ series.id }}
+          </button>
+        </td>
+{% endif %}
+        <td>
+          <a href="../list/?{{series.id|series_all_states_qs}}">
+            v{{ series.version }}: {{ series.name|default:"[no subject]"|truncatechars:80 }}
+          </a>
+          {% if series.superseded_by %} <a class="series_superseded" href="../list/?{{series.superseded_id|series_all_states_qs}}">(v{{ series.superseded_by }} available)</a>{% endif %}
+        </td>
+        <td>{{ series.tag_summary|series_tags }}</td>
+        <td>{{ series.check_summary|series_checks }}</td>
+        <td{% if series.state_tooltip %} title="{{ series.state_tooltip }}"{% endif %}>{{ series.state_label }}</td>
+        <td>{{ series.patch_count }}</td>
+        <td>{{ series.submitter|personify:project }}</td>
+        <td>{{ series.delegate_label }}</td>
+        <td class="text-nowrap">{{ series.date|date:"Y-m-d" }}</td>
+      </tr>
+{% empty %}
+      <tr>
+        <td colspan="10">No series to display</td>
+      </tr>
+{% endfor %}
+    </tbody>
+  </table>
+
+{% if page.paginator.count %}
+{% include "patchwork/partials/pagination.html" %}
+
+{% endif %}
+</form>
