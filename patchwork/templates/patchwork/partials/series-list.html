@@ -161,8 +161,9 @@ $(document).ready(function() {
 {% endif %}
         <td>
           <a href="../list/?series={{series.id}}">
-            v{{ series.version }}: {{ series.name|default:"[no subject]"|truncatechars:80 }}{% if series.superseded_by %} <span class="series_superseded">(v{{ series.superseded_by }} available)</span>{% endif %}
+            v{{ series.version }}: {{ series.name|default:"[no subject]"|truncatechars:80 }}
           </a>
+          {% if series.superseded_by %} <a class="series_superseded" href="../list/?series={{series.superseded_id}}">(v{{ series.superseded_by }} available)</a>{% endif %}
         </td>
         <td>{{ series.tag_summary|series_tags }}</td>
         <td>{{ series.check_summary|series_checks }}</td>

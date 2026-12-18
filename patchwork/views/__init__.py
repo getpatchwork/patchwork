@@ -302,7 +302,8 @@ def _attach_series_summary(series_page, project):
     # versions are stored as separate rows (the parser groups patches by
     # version), so a series is considered superseded when another series
     # shares its name, submitter and project but carries a higher version.
-    # Collect the sibling versions for the whole page with a single query.
+    # Collect the sibling versions (with their ids, so the marker can link
+    # to the newer version) for the whole page with a single query.
     sibling_versions = defaultdict(list)
     group_keys = {
         (series.name, series.submitter_id, series.project_id)
@@ -321,16 +322,20 @@ def _attach_series_summary(series_page, project):
             submitter__in={key[1] for key in group_keys},
         )
         .filter(name_filter)
-        .values('name', 'submitter_id', 'project_id', 'version')
+        .values('id', 'name', 'submitter_id', 'project_id', 'version')
     ):
         key = (row['name'], row['submitter_id'], row['project_id'])
         if key in group_keys:
-            sibling_versions[key].append(row['version'])
+            sibling_versions[key].append((row['version'], row['id']))
 
     for series in series_page:
         key = (series.name, series.submitter_id, series.project_id)
-        newer = [v for v in sibling_versions[key] if v > series.version]
-        series.superseded_by = min(newer) if newer else None
+        newest = min(
+            (v for v in sibling_versions[key] if v[0] > series.version),
+            default=None,
+        )
+        series.superseded_by = newest[0] if newest else None
+        series.superseded_id = newest[1] if newest else None
 
 
 def generic_list(
