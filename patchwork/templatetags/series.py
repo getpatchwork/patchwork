@@ -8,6 +8,7 @@ from django.utils.html import format_html
 from django.utils.html import format_html_join
 from django.utils.safestring import mark_safe
 
+from patchwork.filters import SeriesFilter, StateFilter
 from patchwork.models import Check
 
 
@@ -80,4 +81,17 @@ def series_tags(tag_summary):
     )
     return format_html(
         '<span title="{}">{}</span>', ' / '.join(titles), rendered_elements
+    )
+
+
+@register.filter(name='series_all_states_qs')
+def series_all_states_qs(series_id):
+    """Query string linking to one series' patches in every state.
+
+    The patch list shows only action-required states by default, so append
+    StateFilter's "any" key to unapply that filter and land on the whole
+    series history instead of a filtered subset.
+    """
+    return '{}={}&{}={}'.format(
+        SeriesFilter.param, series_id, StateFilter.param, StateFilter.any_key
     )
