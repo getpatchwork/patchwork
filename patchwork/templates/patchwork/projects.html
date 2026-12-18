@@ -16,6 +16,14 @@
               View patches
             </a>
           </span>
+          <span>
+            &middot;
+          </span>
+          <span>
+            <a href="{% url 'series-list' project_id=p.linkname %}">
+              View series
+            </a>
+          </span>
         </p>
 {% if p.web_url %}
       <p><a href="{{ p.web_url }}">{{ p.web_url }}</a></p>
